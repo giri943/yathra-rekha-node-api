@@ -7,7 +7,12 @@
 const API = 'https://api.telegram.org';
 const fetchFn = globalThis.fetch || require('node-fetch');
 
-const token = () => process.env.TELEGRAM_BOT_TOKEN || '';
+// Trimmed: a token pasted into a dashboard with a trailing space or newline
+// would otherwise make every request URL invalid.
+const token = () => (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+
+// "123456789:AA..." - digits, a colon, then letters, digits, _ and -.
+const TOKEN_SHAPE = /^\d+:[A-Za-z0-9_-]+$/;
 const botUsername = () => (process.env.TELEGRAM_BOT_USERNAME || '').replace(/^@/, '');
 
 /** Whether the bot is set up on this server; the app hides Telegram if not. */
@@ -33,13 +38,32 @@ class TelegramError extends Error {
   }
 }
 
+/**
+ * Why a request never got an answer, safe to log: the error code and message
+ * of the underlying failure (e.g. "ETIMEDOUT: connect ETIMEDOUT 1.2.3.4:443"),
+ * with the token cut out in case the message quotes the URL.
+ */
+function networkReason(error) {
+  const cause = (error && error.cause) || error || {};
+  const code = cause.code || error.code || error.name || 'unknown';
+  const detail = String(cause.message || error.message || '')
+    .split(token()).join('<token>')
+    .replace(/https?:\/\/\S+/g, '<url>')
+    .slice(0, 160);
+  return detail && detail !== code ? `${code}: ${detail}` : code;
+}
+
 async function request(method, init) {
   if (!token()) throw new TelegramError(method, 0, 'TELEGRAM_BOT_TOKEN is not set');
+  if (!TOKEN_SHAPE.test(token())) {
+    throw new TelegramError(method, 0,
+      'TELEGRAM_BOT_TOKEN is malformed (check for quotes, spaces or a missing part)');
+  }
   let response;
   try {
     response = await fetchFn(`${API}/bot${token()}/${method}`, init);
   } catch (error) {
-    throw new TelegramError(method, 0, 'network error');
+    throw new TelegramError(method, 0, `network error (${networkReason(error)})`);
   }
   const data = await response.json().catch(() => ({}));
   if (!data.ok) throw new TelegramError(method, response.status, data.description);
@@ -91,5 +115,6 @@ module.exports = {
   editMessageText,
   answerCallbackQuery,
   sendDocument,
-  TelegramError
+  TelegramError,
+  networkReason
 };
