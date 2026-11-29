@@ -674,8 +674,20 @@ async function deleteAccountData(userId) {
 /** Points Telegram at this server's webhook. Run at start-up. */
 async function registerWebhook() {
   const base = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL;
-  if (!api.isConfigured() || !base || !process.env.TELEGRAM_WEBHOOK_SECRET) {
-    console.log('Telegram bot not configured; webhook not registered');
+  // Names what is missing, never a value. Skipping without a public URL is
+  // deliberate: Telegram keeps ONE webhook per bot, so a laptop registering
+  // itself would take the live bot's messages away from Render.
+  const missing = [
+    !process.env.TELEGRAM_BOT_TOKEN && 'TELEGRAM_BOT_TOKEN',
+    !process.env.TELEGRAM_BOT_USERNAME && 'TELEGRAM_BOT_USERNAME',
+    !process.env.TELEGRAM_WEBHOOK_SECRET && 'TELEGRAM_WEBHOOK_SECRET'
+  ].filter(Boolean);
+  if (missing.length) {
+    console.log(`Telegram webhook skipped: ${missing.join(', ')} not set`);
+    return;
+  }
+  if (!base) {
+    console.log('Telegram webhook skipped: no public URL (normal when running locally)');
     return;
   }
   try {

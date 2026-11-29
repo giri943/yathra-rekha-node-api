@@ -1,7 +1,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
-const morgan = require('morgan');
+const { requestLog } = require('./utils/requestLog');
 require('dotenv').config();
 
 const app = express();
@@ -11,14 +11,13 @@ const app = express();
 app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 
+// One line per request, everywhere (Render too): method, path, status, time.
+// First, so even requests rejected by later middleware are logged.
+app.use(requestLog());
+
 // Middleware
 app.use(cors());
 app.use(express.json());
-
-// Enable logging only in development
-if (process.env.NODE_ENV !== 'production') {
-  app.use(morgan(':method :url :status :res[content-length] - :response-time ms'));
-}
 
 // MongoDB connection
 mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/yathra-rekha', {})
@@ -44,7 +43,7 @@ app.get('/', (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+  console.log(`Server running on port ${PORT} (Node ${process.version})`);
   // Telegram must know where to deliver messages and button presses.
   require('./services/telegram/bot').registerWebhook();
 });
