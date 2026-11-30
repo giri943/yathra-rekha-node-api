@@ -41,18 +41,19 @@ test('documents due: the whole picture, most urgent first', () => {
 
   const message = fmt.documentsMessage(due);
   assert.match(message, /^☀️ <b>സുപ്രഭാതം!<\/b>/, 'the morning message greets');
-  // Each document on two lines; red when expired, orange within the week,
-  // yellow later in the month.
-  assert.match(message, /🔴 <b>KL-07-AB-1234<\/b>-ന്റെ ടാക്സ്\n2 ദിവസം മുമ്പ് തീർന്നു ⚠️ \(10\/11\/2026\)/);
-  assert.match(message, /🟠 <b>KL-07-AB-1234<\/b>-ന്റെ ഇൻഷുറൻസ്\n5 ദിവസത്തിൽ തീരും \(17\/11\/2026\)/);
-  assert.match(message, /🟡 <b>KL-07-AB-1234<\/b>-ന്റെ പൊള്യൂഷൻ\n13 ദിവസത്തിൽ തീരും/);
-  assert.match(message, /<blockquote>🔴[\s\S]*13 ദിവസത്തിൽ തീരും \(25\/11\/2026\)<\/blockquote>/, 'all in one card');
-  assert.match(message, /തീർന്നവ എത്രയും വേഗം പുതുക്കണേ/, 'an overdue document gets a nudge');
+  // Expired and coming up in separate sections, each with its count.
+  assert.match(message, /🔴 <b>തീർന്നുപോയവ<\/b> \(1\)\n<blockquote><b>KL-07-AB-1234<\/b>-ന്റെ ടാക്സ്\n2 ദിവസം മുമ്പ് തീർന്നു \(10\/11\/2026\)<\/blockquote>/);
+  assert.match(message, /🗓️ <b>അടുത്ത 30 ദിവസത്തിൽ തീരുന്നവ<\/b> \(2\)\n<blockquote>🟠 <b>KL-07-AB-1234<\/b>-ന്റെ ഇൻഷുറൻസ്\n5 ദിവസത്തിൽ തീരും \(17\/11\/2026\)/);
+  assert.match(message, /🟡 <b>KL-07-AB-1234<\/b>-ന്റെ പൊള്യൂഷൻ\n13 ദിവസത്തിൽ തീരും \(25\/11\/2026\)<\/blockquote>/);
+  assert.ok(message.indexOf('തീർന്നുപോയവ') < message.indexOf('അടുത്ത 30 ദിവസത്തിൽ'), 'expired first');
+  assert.match(message, /<\/blockquote>\n⚠️ <b>എത്രയും വേഗം പുതുക്കണേ\.<\/b>/, 'an overdue document gets a nudge, under the expired');
 
   // The button lists the same, any day.
   const all = fmt.documentsDue(vehicles, today, { all: true });
   assert.equal(all.length, 3);
-  assert.doesNotMatch(fmt.documentsMessage(all, { all: true }), /സുപ്രഭാതം/, 'the button just answers');
+  const button = fmt.documentsMessage(all, { all: true });
+  assert.doesNotMatch(button, /സുപ്രഭാതം/, 'the button just answers');
+  assert.ok(button.startsWith('🚗 <b>വാഹന രേഖകൾ</b>\n\n🔴 <b>തീർന്നുപോയവ</b>'), 'the same two sections');
   assert.match(fmt.documentsMessage([], { all: true }), /ഒരു രേഖയും കരാറും തീരുന്നില്ല/);
 });
 
@@ -272,13 +273,14 @@ test('the morning message: documents, then contracts; either alone', () => {
 
   const both = fmt.documentsMessage([doc], { contracts: [contract] });
   assert.ok(both.startsWith(
-    '☀️ <b>സുപ്രഭാതം!</b>\n<i>ഇന്ന് ശ്രദ്ധിക്കേണ്ട കാര്യങ്ങൾ</i>\n\n🚗 <b>വാഹന രേഖകൾ</b>\n<blockquote>'
+    '☀️ <b>സുപ്രഭാതം!</b>\n<i>ഇന്ന് ശ്രദ്ധിക്കേണ്ട കാര്യങ്ങൾ</i>\n\n🚗 <b>വാഹന രേഖകൾ</b>\n\n' +
+    '🗓️ <b>അടുത്ത 30 ദിവസത്തിൽ തീരുന്നവ</b> (1)\n<blockquote>🟠 <b>KL-07-AB-1234</b>-ന്റെ ഇൻഷുറൻസ്\n'
   ));
   assert.ok(both.indexOf('🚗') < both.indexOf('📄'), 'documents first');
   assert.ok(both.includes(
-    '\n\n📄 <b>തീരാറായ കരാറുകൾ</b>\n<blockquote><b>ABC School</b>\n7 ദിവസത്തിൽ തീരും (19/11/2026)</blockquote>'
+    '\n\n📄 <b>തീരാറായ കരാറുകൾ</b> (1)\n<blockquote><b>ABC School</b>\n7 ദിവസത്തിൽ തീരും (19/11/2026)</blockquote>'
   ));
-  assert.doesNotMatch(both, /എത്രയും വേഗം/, 'nothing overdue, no nudge');
+  assert.doesNotMatch(both, /എത്രയും വേഗം|തീർന്നുപോയവ/, 'nothing expired: no expired section, no nudge');
 
   const onlyContract = fmt.documentsMessage([], { contracts: [{ ...contract, daysLeft: 1 }] });
   assert.match(onlyContract, /^☀️ .*\n.*\n\n📄 /);

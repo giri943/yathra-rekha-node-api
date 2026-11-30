@@ -150,8 +150,8 @@ function dueWords(daysLeft) {
   if (daysLeft > 1) return `${daysLeft} ദിവസത്തിൽ തീരും`;
   if (daysLeft === 1) return 'നാളെ തീരും';
   if (daysLeft === 0) return 'ഇന്ന് തീരും';
-  if (daysLeft === -1) return 'ഇന്നലെ തീർന്നു ⚠️';
-  return `${-daysLeft} ദിവസം മുമ്പ് തീർന്നു ⚠️`;
+  if (daysLeft === -1) return 'ഇന്നലെ തീർന്നു';
+  return `${-daysLeft} ദിവസം മുമ്പ് തീർന്നു`;
 }
 
 /**
@@ -228,28 +228,41 @@ function contractWords(daysLeft) {
  */
 function documentsMessage(due, { all = false, contracts = [] } = {}) {
   if (due.length === 0 && contracts.length === 0) {
-    return '✅ <b>എല്ലാം ശരിയാണ്!</b>\nഅടുത്ത 30 ദിവസത്തിൽ ഒരു രേഖയും കരാറും തീരുന്നില്ല. സമാധാനമായിരിക്കാം 🙂';
+    return '✅ <b>എല്ലാം ശരിയാണ്!</b>\nഒരു രേഖയും തീർന്നിട്ടില്ല; അടുത്ത 30 ദിവസത്തിൽ ഒരു രേഖയും കരാറും തീരുന്നില്ല. സമാധാനമായിരിക്കാം 🙂';
   }
   const sections = [];
   // The morning message opens with a greeting; the രേഖകൾ button just answers.
   if (!all) sections.push(`☀️ <b>സുപ്രഭാതം!</b>\n${hint('ഇന്ന് ശ്രദ്ധിക്കേണ്ട കാര്യങ്ങൾ')}`);
   if (due.length > 0) {
-    const overdue = due.some((d) => d.daysLeft < 0);
-    // Red: expired. Orange: within the week. Yellow: later this month.
-    const mark = (d) => (d.daysLeft < 0 ? '🔴' : d.daysLeft <= 7 ? '🟠' : '🟡');
-    sections.push([
-      all ? '🚗 <b>അടുത്ത 30 ദിവസത്തിൽ തീരുന്ന രേഖകൾ</b>' : '🚗 <b>വാഹന രേഖകൾ</b>',
-      quote([items(due.map((d) =>
-        `${mark(d)} <b>${escapeHtml(d.vehicleNumber)}</b>-ന്റെ ${d.label}\n` +
-        `${dueWords(d.daysLeft)} (${date(d.expiry)})`
-      ))]),
-      ...(overdue ? ['⚠️ <b>തീർന്നവ എത്രയും വേഗം പുതുക്കണേ.</b>'] : []),
-      hint('പുതുക്കിക്കഴിഞ്ഞാൽ താഴെ "പുതുക്കി" അമർത്തി പുതിയ തീയതി പറഞ്ഞാൽ മതി, ബാക്കി ഞാൻ നോക്കിക്കോളാം.')
-    ].join('\n'));
+    // Expired and coming up are two different jobs, so two sections, each
+    // with its own heading and count.
+    const expired = due.filter((d) => d.daysLeft < 0);
+    const upcoming = due.filter((d) => d.daysLeft >= 0);
+    const line = (d, mark = '') =>
+      `${mark}<b>${escapeHtml(d.vehicleNumber)}</b>-ന്റെ ${d.label}\n${dueWords(d.daysLeft)} (${date(d.expiry)})`;
+    const parts = ['🚗 <b>വാഹന രേഖകൾ</b>'];
+    if (expired.length > 0) {
+      parts.push(
+        '',
+        `🔴 <b>തീർന്നുപോയവ</b> (${expired.length})`,
+        quote([items(expired.map((d) => line(d)))]),
+        '⚠️ <b>എത്രയും വേഗം പുതുക്കണേ.</b>'
+      );
+    }
+    if (upcoming.length > 0) {
+      // Orange: within the week. Yellow: later in the month.
+      parts.push(
+        '',
+        `🗓️ <b>അടുത്ത 30 ദിവസത്തിൽ തീരുന്നവ</b> (${upcoming.length})`,
+        quote([items(upcoming.map((d) => line(d, d.daysLeft <= 7 ? '🟠 ' : '🟡 ')))])
+      );
+    }
+    parts.push('', hint('പുതുക്കിക്കഴിഞ്ഞാൽ താഴെ "പുതുക്കി" അമർത്തി പുതിയ തീയതി പറഞ്ഞാൽ മതി, ബാക്കി ഞാൻ നോക്കിക്കോളാം.'));
+    sections.push(parts.join('\n'));
   }
   if (contracts.length > 0) {
     sections.push([
-      '📄 <b>തീരാറായ കരാറുകൾ</b>',
+      `📄 <b>തീരാറായ കരാറുകൾ</b> (${contracts.length})`,
       quote([items(contracts.map((c) =>
         `<b>${escapeHtml(c.name)}</b>\n${contractWords(c.daysLeft)} (${date(c.endDate)})`
       ))]),
