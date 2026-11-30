@@ -19,13 +19,23 @@ const DOCUMENTS = {
 
 /** The reply-keyboard buttons, always at the bottom of the chat. */
 const BUTTONS = {
+  addTrip: '➕ ട്രിപ്പ്',
+  addExpense: '➕ ചെലവ്',
+  search: '🔎 തിരയുക',
   month: 'ഈ മാസം',
   salary: 'ശമ്പളം ബാക്കി',
-  documents: 'രേഖകൾ'
+  documents: 'രേഖകൾ',
+  recent: '📋 അടുത്തിടെ',
+  bill: '📄 ബിൽ',
+  driver: '👤 ഡ്രൈവർ'
 };
 
 const QUICK_KEYBOARD = {
-  keyboard: [[{ text: BUTTONS.month }, { text: BUTTONS.salary }, { text: BUTTONS.documents }]],
+  keyboard: [
+    [{ text: BUTTONS.addTrip }, { text: BUTTONS.addExpense }, { text: BUTTONS.search }],
+    [{ text: BUTTONS.month }, { text: BUTTONS.salary }, { text: BUTTONS.documents }],
+    [{ text: BUTTONS.recent }, { text: BUTTONS.bill }, { text: BUTTONS.driver }]
+  ],
   resize_keyboard: true,
   is_persistent: true
 };
@@ -663,7 +673,8 @@ function welcomeText(name) {
     '• രാത്രി 8:30-ന്: ഇന്നത്തെ കണക്ക്',
     '• മാസം 1-ന്: കഴിഞ്ഞ മാസത്തെ റിപ്പോർട്ടും കരാർ ബില്ലുകളും',
     '',
-    'എപ്പോൾ വേണമെങ്കിലും താഴെയുള്ള ബട്ടണുകൾ അമർത്തി നോക്കാം.'
+    'ട്രിപ്പും ചെലവും ഇവിടെ നിന്നുതന്നെ ചേർക്കാം, ബില്ലും ഡ്രൈവറുടെ കണക്കും ചോദിക്കാം.',
+    'താഴെയുള്ള ബട്ടണുകൾ അമർത്തൂ, അല്ലെങ്കിൽ "hi" അയച്ചാൽ എല്ലാം ഒരുമിച്ച് കാണിക്കാം.'
   ].join('\n');
 }
 
@@ -685,8 +696,6 @@ const UNLINKED = 'ശരി, ഈ Telegram-ലേക്ക് ഇനി സന്
 
 const TEST_MESSAGE = '👋 <b>ഹലോ!</b> ഇതൊരു ടെസ്റ്റ് മെസ്സേജ് ആണ്.\nYathra Rekha-യുടെ സന്ദേശങ്ങൾ ഇവിടെ കൃത്യമായി കിട്ടും 👍';
 
-const HELP = 'ക്ഷമിക്കണം, അത് എനിക്ക് മനസ്സിലായില്ല 🙂\nതാഴെയുള്ള ബട്ടണുകൾ ഉപയോഗിക്കൂ: ഈ മാസം, ശമ്പളം ബാക്കി, രേഖകൾ.';
-
 const newMemberText = (name) =>
   `ℹ️ ${name ? `<b>${escapeHtml(name)}</b>-നെ` : 'ഒരാളെ'} കൂടി ഈ അക്കൗണ്ടിന്റെ Telegram സന്ദേശങ്ങളിൽ ചേർത്തു.\n` +
   'അറിയാത്ത ആളാണെങ്കിൽ ആപ്പിലെ Telegram പേജിൽ നിന്ന് ഉടനെ നീക്കണേ.';
@@ -699,6 +708,7 @@ function chatName(from) {
 }
 
 module.exports = {
+  MONTHS,
   BUTTONS,
   QUICK_KEYBOARD,
   MAX_TRIP_LINES,
@@ -755,7 +765,7 @@ module.exports = {
   LINK_EXPIRED,
   UNLINKED,
   TEST_MESSAGE,
-  HELP,
   newMemberText,
+  firstName,
   chatName
 };
