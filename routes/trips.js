@@ -8,6 +8,9 @@ const auth = require('../middleware/auth');
 const { queryFrom, containsRegex, vehicleIdsMatching } = require('../utils/search');
 const { startOfBusinessToday } = require('../utils/clock');
 const { sameName } = require('../utils/names');
+const {
+  pageAndLimit, withoutProtected, foreignReference, serverError
+} = require('../utils/requestGuards');
 
 const DRIVER_NOT_FOUND = 'ഈ ഡ്രൈവറെ കണ്ടെത്തിയില്ല. ഡ്രൈവറെ വീണ്ടും തിരഞ്ഞെടുക്കുക.';
 
@@ -40,10 +43,8 @@ async function resolveDriver(userId, tripData) {
 // Get trips page data (trips + contracts + vehicles) in single call
 router.get('/', auth, async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 10;
-    const offset = (page - 1) * limit;
-    
+    const { page, limit, offset } = pageAndLimit(req.query, 10);
+
     // Build filter query
     const filter = { userId: req.user.id };
     if (req.query.tripType) {
@@ -134,15 +135,19 @@ router.get('/', auth, async (req, res) => {
       }
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    serverError(res, error, 'GET /trips');
   }
 });
 
 // Add new trip
 router.post('/', auth, async (req, res) => {
   try {
+    // createdAt is kept: the app sends when the trip was entered, and the
+    // salary screen compares against it. Ids and ownership are the server's.
+    const { createdAt } = req.body || {};
     const tripData = {
-      ...req.body,
+      ...withoutProtected(req.body),
+      ...(createdAt !== undefined ? { createdAt } : {}),
       userId: req.user.id
     };
 
@@ -155,6 +160,12 @@ router.post('/', auth, async (req, res) => {
     if (tripData.startKm && tripData.endKm) {
       tripData.distance = tripData.endKm - tripData.startKm;
     }
+
+    const foreign = await foreignReference(req.user.id, [
+      [Vehicle, tripData.vehicleId],
+      [Contract, tripData.contractId]
+    ]);
+    if (foreign) return res.status(400).json({ message: foreign });
 
     const driverError = await resolveDriver(req.user.id, tripData);
     if (driverError) {
@@ -170,8 +181,7 @@ router.post('/', auth, async (req, res) => {
     
     res.status(201).json(populatedTrip);
   } catch (error) {
-    console.log(error);
-    
+    console.error('POST /trips failed:', error.message);
     res.status(400).json({ message: error.message });
   }
 });
@@ -185,6 +195,9 @@ router.post('/settle-salary', auth, async (req, res) => {
   try {
     const { driverId, driverName, until, createdBefore } = req.body;
     const filter = { userId: req.user.id, driverSalaryPaid: false };
+    if (driverId && typeof driverId !== 'string') {
+      return res.status(400).json({ message: 'driverId must be text' });
+    }
     if (driverId) {
       filter.driverId = driverId;
     } else if (driverName && typeof driverName === 'string') {
@@ -220,19 +233,22 @@ router.post('/settle-salary', auth, async (req, res) => {
     );
     res.json({ updated: result.modifiedCount, amount });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    serverError(res, error, 'POST /trips/settle-salary');
   }
 });
 
 // Update trip
 router.put('/:id', auth, async (req, res) => {
   try {
-    const tripData = { ...req.body };
     // Ownership is fixed at creation. Passing the body straight through let a
     // request reassign a trip to another account by sending a userId.
-    delete tripData.userId;
-    delete tripData._id;
-    delete tripData.id;
+    const tripData = withoutProtected(req.body);
+
+    const foreign = await foreignReference(req.user.id, [
+      [Vehicle, tripData.vehicleId],
+      [Contract, tripData.contractId]
+    ]);
+    if (foreign) return res.status(400).json({ message: foreign });
 
     if ('driverId' in tripData || 'driverName' in tripData) {
       const driverError = await resolveDriver(req.user.id, tripData);
@@ -278,7 +294,7 @@ router.delete('/:id', auth, async (req, res) => {
     }
     res.json({ message: 'Trip deleted successfully' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    serverError(res, error, req);
   }
 });
 
@@ -295,7 +311,7 @@ router.get('/contract/:contractId', auth, async (req, res) => {
     }
     res.json(contract);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    serverError(res, error, req);
   }
 });
 

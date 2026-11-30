@@ -31,7 +31,9 @@ const auth = async (req, res, next) => {
   try {
     // No fallback secret: a missing JWT_SECRET must fail closed, not sign
     // and accept tokens with a value published in this repository.
-    decoded = jwt.verify(token, process.env.JWT_SECRET);
+    // Only the algorithm this server signs with; a token naming another
+    // (or "none") is refused before its signature is even considered.
+    decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
   } catch (error) {
     return res.status(401).json({ message: 'Token is not valid' });
   }

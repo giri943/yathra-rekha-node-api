@@ -1,5 +1,7 @@
 const express = require('express');
+const { serverError } = require('../utils/requestGuards');
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
 const { OAuth2Client } = require('google-auth-library');
 const fetch = require('node-fetch');
 const User = require('../models/User');
@@ -33,8 +35,22 @@ const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 const TOKEN_LIFETIME = process.env.JWT_EXPIRES_IN || '365d';
 
 const generateToken = (userId) => {
-  return jwt.sign({ userId }, process.env.JWT_SECRET, { expiresIn: TOKEN_LIFETIME });
+  return jwt.sign({ userId }, process.env.JWT_SECRET, {
+    expiresIn: TOKEN_LIFETIME,
+    algorithm: 'HS256'
+  });
 };
+
+/// Accounts made per address. Nobody signs up more than a couple of times;
+/// this stops a script filling the database with accounts.
+const registrationsByIp = attemptLimiter({ max: 10, windowMs: 60 * 60 * 1000 });
+
+const isText = (value) => typeof value === 'string';
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/// Compared against when no account matches, so a wrong email takes as long
+/// as a wrong password and response times don't reveal who has an account.
+const DUMMY_HASH = bcrypt.hashSync('no-such-account', 10);
 
 // Verify a Google credential and return its payload, or null if invalid.
 // Shared by /google (sign-in) and /reset-password (proof of email ownership).
@@ -68,7 +84,7 @@ const verifyGoogleCredential = async ({ idToken, accessToken }) => {
     }
 
     const response = await fetch(
-      `https://www.googleapis.com/oauth2/v2/userinfo?access_token=${accessToken}`
+      `https://www.googleapis.com/oauth2/v2/userinfo?access_token=${encodeURIComponent(accessToken)}`
     );
     if (!response.ok) {
       throw new Error('Failed to get user info from Google');
@@ -92,6 +108,13 @@ router.post('/register', async (req, res) => {
     const { name, phone, password } = req.body;
     const email = String(req.body.email || '').trim().toLowerCase();
 
+    if (registrationsByIp.isBlocked(req.ip)) {
+      return res.status(429).json({ message: TOO_MANY_ATTEMPTS });
+    }
+    if (!isText(name) || !isText(phone) || !isText(password) || !EMAIL_SHAPE.test(email)) {
+      return res.status(400).json({ message: 'വിവരങ്ങൾ ശരിയായി നൽകുക' });
+    }
+
     // Check if user already exists
     const existingUser = await User.findOne({ email });
     if (existingUser) {
@@ -107,6 +130,7 @@ router.post('/register', async (req, res) => {
     });
 
     await user.save();
+    registrationsByIp.fail(req.ip); // counts accounts made, not failures
 
     res.status(201).json({
       message: 'അക്കൗണ്ട് സൃഷ്ടിച്ചു',
@@ -146,7 +170,10 @@ router.post('/login', async (req, res) => {
       ]
     });
 
-    const isMatch = user ? await user.comparePassword(password || '') : false;
+    const given = isText(password) ? password : '';
+    const isMatch = user
+      ? await user.comparePassword(given)
+      : await bcrypt.compare(given, DUMMY_HASH).then(() => false);
     if (!isMatch) {
       loginFailuresByAccount.fail(accountKey);
       loginFailuresByIp.fail(req.ip);
@@ -167,7 +194,7 @@ router.post('/login', async (req, res) => {
       }
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    serverError(res, error, req);
   }
 });
 
@@ -231,7 +258,7 @@ router.post('/google', async (req, res) => {
     });
   } catch (error) {
     console.log(error);
-    res.status(500).json({ message: error.message });
+    serverError(res, error, req);
   }
 });
 
@@ -240,18 +267,14 @@ router.post('/google', async (req, res) => {
 // that was live in production. The app never called it.
 
 // Get current user (protected route)
-router.get('/me', async (req, res) => {
+// Through the shared check, so a token signed out by a password change is
+// refused here too (it used to verify only the signature).
+router.get('/me', authenticateToken, async (req, res) => {
   try {
-    const token = req.headers.authorization?.split(' ')[1];
-    if (!token) {
-      return res.status(401).json({ message: 'No token provided' });
-    }
+    const user = await User.findById(req.user.id).select('-password');
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const user = await User.findById(decoded.userId).select('-password');
-    
     if (!user) {
-      return res.status(404).json({ message: 'User not found' });
+      return res.status(401).json({ message: 'Token is not valid' });
     }
 
     res.json({
@@ -262,7 +285,8 @@ router.get('/me', async (req, res) => {
       avatar: user.avatar
     });
   } catch (error) {
-    res.status(401).json({ message: 'Invalid token' });
+    // A database hiccup is not a bad token: don't sign the person out.
+    serverError(res, error, req);
   }
 });
 
@@ -322,7 +346,7 @@ router.post('/reset-password', async (req, res) => {
       return res.status(429).json({ message: TOO_MANY_ATTEMPTS });
     }
 
-    if (!newPassword || newPassword.length < 6) {
+    if (typeof newPassword !== 'string' || newPassword.length < 6) {
       return res.status(400).json({
         message: 'പാസ്വേഡിൽ കുറഞ്ഞത് 6 അക്ഷരം വേണം'
       });
@@ -357,7 +381,7 @@ router.post('/reset-password', async (req, res) => {
 
     res.json({ message: 'പാസ്വേഡ് മാറ്റി' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    serverError(res, error, req);
   }
 });
 
@@ -367,7 +391,7 @@ router.post('/set-password', authenticateToken, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
 
-    if (!newPassword || newPassword.length < 6) {
+    if (typeof newPassword !== 'string' || newPassword.length < 6) {
       return res.status(400).json({
         message: 'പാസ്വേഡിൽ കുറഞ്ഞത് 6 അക്ഷരം വേണം'
       });
@@ -381,7 +405,7 @@ router.post('/set-password', authenticateToken, async (req, res) => {
     // If a password already exists, the current one must be supplied.
     // Accounts created via Google have none, so they can set one freely.
     if (user.password) {
-      const isMatch = await user.comparePassword(currentPassword || '');
+      const isMatch = await user.comparePassword(typeof currentPassword === 'string' ? currentPassword : '');
       if (!isMatch) {
         return res.status(401).json({ message: 'ഇപ്പോഴത്തെ പാസ്വേഡ് തെറ്റാണ്' });
       }
@@ -395,7 +419,7 @@ router.post('/set-password', authenticateToken, async (req, res) => {
     // person changing their password is not thrown out with them.
     res.json({ message: 'പാസ്വേഡ് സേവ് ചെയ്തു', token: generateToken(user._id) });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    serverError(res, error, req);
   }
 });
 

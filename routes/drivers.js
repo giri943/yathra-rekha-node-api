@@ -1,4 +1,5 @@
 const express = require('express');
+const { serverError } = require('../utils/requestGuards');
 const router = express.Router();
 const Driver = require('../models/Driver');
 const Trip = require('../models/Trip');
@@ -27,7 +28,7 @@ router.get('/', auth, async (req, res) => {
     const drivers = await Driver.find({ userId: req.user.id }).sort({ name: 1 });
     res.json(drivers);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    serverError(res, error, req);
   }
 });
 
@@ -155,7 +156,7 @@ router.delete('/:id', auth, async (req, res) => {
     }
     res.json({ message: 'Driver deleted successfully' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    serverError(res, error, req);
   }
 });
 

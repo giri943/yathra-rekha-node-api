@@ -1,4 +1,5 @@
 const express = require('express');
+const { serverError, pageAndLimit } = require('../utils/requestGuards');
 const router = express.Router();
 const Vehicle = require('../models/Vehicle');
 const auth = require('../middleware/auth');
@@ -38,9 +39,7 @@ const isDuplicateNumber = (error) =>
 // Get all vehicles for authenticated user with pagination
 router.get('/', auth, async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 10;
-    const offset = (page - 1) * limit;
+    const { page, limit, offset } = pageAndLimit(req.query, 10);
     
     const vehicles = await Vehicle.find({ userId: req.user.id })
       .sort({ createdAt: -1 })
@@ -61,7 +60,7 @@ router.get('/', auth, async (req, res) => {
       }
     });
   } catch (error) {
-    res.status(500).json({ message: 'Server error', error: error.message });
+    serverError(res, error, req);
   }
 });
 
@@ -107,7 +106,7 @@ router.post('/', auth, async (req, res) => {
     if (isDuplicateNumber(error)) {
       return res.status(409).json({ message: DUPLICATE_NUMBER });
     }
-    res.status(400).json({ message: 'Error creating vehicle', error: error.message });
+    res.status(400).json({ message: 'Error creating vehicle' });
   }
 });
 
@@ -153,7 +152,7 @@ router.put('/:id', auth, async (req, res) => {
     if (isDuplicateNumber(error)) {
       return res.status(409).json({ message: DUPLICATE_NUMBER });
     }
-    res.status(400).json({ message: 'Error updating vehicle', error: error.message });
+    res.status(400).json({ message: 'Error updating vehicle' });
   }
 });
 
@@ -168,7 +167,7 @@ router.delete('/:id', auth, async (req, res) => {
 
     res.json({ message: 'Vehicle deleted successfully' });
   } catch (error) {
-    res.status(400).json({ message: 'Error deleting vehicle', error: error.message });
+    res.status(400).json({ message: 'Error deleting vehicle' });
   }
 });
 
