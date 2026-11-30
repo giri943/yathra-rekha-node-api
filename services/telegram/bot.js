@@ -1,11 +1,12 @@
 // The Yathra Rekha Telegram bot: linking chats to an account, the scheduled
 // messages (documents and contracts 9 AM, salary 7 PM, the day at 8:30 PM,
 // last month's report, bills and driver statements on the 1st), the "paid"
-// button on salary messages, renewing a document from its reminder, and the
-// quick-ask buttons.
+// button on salary messages, renewing a document from its reminder, the
+// menu ("hi") and the buttons at the bottom of the chat. Entering trips and
+// expenses, lists, search, bills and driver summaries are in ./entry.js.
 //
-// Wording lives in ./format.js; this file only reads and writes data and
-// talks to Telegram.
+// Wording lives in ./format.js and ./entryFormat.js; this file only reads
+// and writes data and talks to Telegram.
 
 const crypto = require('crypto');
 const api = require('./api');
@@ -22,49 +23,11 @@ const { buildDashboard } = require('../businessSummary');
 const { contractBillPdf, contractsWithTrips } = require('../contractBillPdf');
 const { businessNow } = require('../../utils/clock');
 const { normaliseName } = require('../../utils/names');
+const { safeSend, sendToChats, safeEdit } = require('./send');
+const entry = require('./entry');
+const ef = require('./entryFormat');
 
 const LINK_CODE_MINUTES = 15;
-
-// ------------------------------------------------------------------ sending
-
-/**
- * Sends to one chat. A chat that blocked the bot or was deleted is unlinked,
- * so it stops being tried and disappears from the app's list. Never throws:
- * one bad chat must not stop the others.
- */
-async function safeSend(chatId, text, extra) {
-  try {
-    return await api.sendMessage(chatId, text, extra);
-  } catch (error) {
-    if (error instanceof api.TelegramError && error.chatGone) {
-      await TelegramLink.deleteOne({ chatId });
-      console.warn(`Telegram chat ${chatId} is gone; unlinked`);
-    } else {
-      console.error('Telegram send failed:', error.message);
-    }
-    return null;
-  }
-}
-
-/** Sends to every chat; returns the copies that arrived. */
-async function sendToChats(chats, text, extra) {
-  const sent = [];
-  for (const chat of chats) {
-    const message = await safeSend(chat.chatId, text, extra);
-    if (message) sent.push({ chatId: chat.chatId, messageId: message.message_id });
-  }
-  return sent;
-}
-
-async function safeEdit(chatId, messageId, text, extra) {
-  try {
-    await api.editMessageText(chatId, messageId, text, extra);
-  } catch (error) {
-    if (!(error instanceof api.TelegramError && error.notModified)) {
-      console.error('Telegram edit failed:', error.message);
-    }
-  }
-}
 
 const chatsOf = (userId) => TelegramLink.find({ userId }).lean();
 
@@ -155,6 +118,7 @@ async function startRenewal(link, chatId, { field, vehicleId }) {
 
   await TelegramLink.updateOne({ _id: link._id }, {
     $set: {
+      flow: null, // a renewal replaces any entry in progress
       pending: {
         vehicleId,
         field,
@@ -396,6 +360,16 @@ async function handleCallback(query) {
     }
   }
 
+  const own = ef.parseCallback(query.data);
+  if (own && link) {
+    try {
+      return answer((await ownButton(link, query, own)) || undefined);
+    } catch (error) {
+      console.error('Telegram button failed:', error);
+      return answer('ക്ഷമിക്കണം, ഇപ്പോൾ നടന്നില്ല. ഒന്നുകൂടി ശ്രമിക്കാമോ?');
+    }
+  }
+
   const parsed = fmt.parsePayCallback(query.data);
   if (!parsed || !link) return answer('ക്ഷമിക്കണം, ഇത് ഇപ്പോൾ നടക്കില്ല');
 
@@ -544,23 +518,111 @@ async function handleMessage(message) {
 
   const isButton = Object.values(fmt.BUTTONS).includes(text) || text.startsWith('/');
   if (!isButton && renewWaiting(link)) return renewalReply(link, chatId, text);
-  // A quick button while a renewal waits: he moved on, so drop it.
-  if (link.pending) await TelegramLink.updateOne({ _id: link._id }, { $set: { pending: null } });
+  if (!isButton && entry.flowAlive(link.flow)) return entry.handleText(link, chatId, text);
+  // A quick button while a renewal or an entry waits: he moved on, so drop it.
+  await dropUnfinished(link);
 
+  const B = fmt.BUTTONS;
+  const item = {
+    [B.addTrip]: 'trip', [B.addExpense]: 'expense', [B.search]: 'search',
+    [B.month]: 'month', '/month': 'month',
+    [B.salary]: 'salary', '/salary': 'salary',
+    [B.documents]: 'documents', '/documents': 'documents',
+    [B.recent]: 'recent', [B.bill]: 'bill', [B.driver]: 'driver'
+  }[text];
+  if (item) return menuItem(link, chatId, item);
+  // "hi", or anything else: say hello and show what can be done.
+  return entry.sendMenu(chatId, fmt.firstName(fmt.chatName(message.from || message.chat)), fmt.QUICK_KEYBOARD);
+}
+
+async function dropUnfinished(link) {
+  if (!link.pending && !link.flow) return;
+  await TelegramLink.updateOne({ _id: link._id }, { $set: { pending: null, flow: null } });
+  link.pending = null;
+  link.flow = null;
+}
+
+/** A menu item, from the menu's buttons or the buttons at the bottom. */
+function menuItem(link, chatId, item) {
   const chats = [link];
-  if (text === fmt.BUTTONS.month || text === '/month') return sendThisMonth(link.userId, chats);
-  if (text === fmt.BUTTONS.salary || text === '/salary') return sendSalary(link.userId, chats);
-  if (text === fmt.BUTTONS.documents || text === '/documents') {
-    return sendDocuments(link.userId, chats, { all: true });
+  switch (item) {
+    case 'trip': return entry.startTrip(link, chatId);
+    case 'expense': return entry.startExpense(link, chatId);
+    case 'search': return entry.startSearch(link, chatId);
+    case 'recent': return entry.sendRecent(link, chatId);
+    case 'bill': return entry.sendBillContracts(link, chatId);
+    case 'driver': return entry.sendDriverPicker(link, chatId);
+    case 'month': return sendThisMonth(link.userId, chats);
+    case 'salary': return sendSalary(link.userId, chats);
+    case 'documents': return sendDocuments(link.userId, chats, { all: true });
+    default: return null;
   }
-  return safeSend(chatId, fmt.HELP, { reply_markup: fmt.QUICK_KEYBOARD });
+}
+
+/** A button from the menu, an entry, a list, a bill or a driver summary. */
+async function ownButton(link, query, parsed) {
+  const chatId = query.message.chat.id;
+  if (parsed.kind === 'menu') {
+    await dropUnfinished(link);
+    await menuItem(link, chatId, parsed.item);
+    return null;
+  }
+  if (parsed.kind === 'driver' && parsed.action === 'p') return payDriver(link, chatId, parsed.driverId);
+  return entry.handleButton(link, query, parsed);
+}
+
+/**
+ * "Paid" from a driver's summary: that driver's owed trips as the usual
+ * salary message, with its paid button (and its confirm step).
+ */
+async function payDriver(link, chatId, driverId) {
+  const driver = await Driver.exists({ _id: driverId, userId: link.userId }).catch(() => null);
+  if (!driver) return 'ഈ ഡ്രൈവറെ ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
+  const group =(await pendingSalary(link.userId)).find((g) => String(g.driverId) === driverId);
+  if (!group) {
+    await safeSend(chatId, 'ഈ ഡ്രൈവർക്ക് ഇന്നുവരെയുള്ള ട്രിപ്പുകളുടെ ശമ്പളം ബാക്കിയില്ല ✅');
+    return null;
+  }
+  const notice = await SalaryNotice.create({
+    userId: link.userId,
+    driverId: group.driverId,
+    driverName: group.driverName,
+    tripIds: group.trips.map((t) => t._id),
+    amount: group.amount,
+    text: fmt.salaryMessage(group, businessNow())
+  });
+  const messages = await sendToChats([link], notice.text, { reply_markup: fmt.payKeyboard(notice) });
+  await SalaryNotice.updateOne({ _id: notice._id }, { $set: { messages } });
+  return null;
+}
+
+/**
+ * Updates from one chat, one at a time. Telegram may deliver two at once (a
+ * quick double tap, or two numbers typed fast); handled side by side, both
+ * would read the same step of an entry and answer it twice. One server
+ * instance, so a queue in memory is enough.
+ */
+const chatQueues = new Map();
+
+function oneAtATime(chatId, task) {
+  const previous = chatQueues.get(chatId) || Promise.resolve();
+  const run = previous.then(task);
+  const tail = run.catch(() => {});
+  chatQueues.set(chatId, tail);
+  tail.then(() => {
+    if (chatQueues.get(chatId) === tail) chatQueues.delete(chatId);
+  });
+  return run;
 }
 
 /** One update from Telegram's webhook. Never throws. */
 async function handleUpdate(update) {
+  const chatId = update.callback_query?.message?.chat?.id ?? update.message?.chat?.id ?? 'unknown';
   try {
-    if (update.callback_query) await handleCallback(update.callback_query);
-    else if (update.message) await handleMessage(update.message);
+    await oneAtATime(chatId, async () => {
+      if (update.callback_query) await handleCallback(update.callback_query);
+      else if (update.message) await handleMessage(update.message);
+    });
   } catch (error) {
     console.error('Telegram update failed:', error);
   }

@@ -1,0 +1,983 @@
+// Doing the app's daily work from Telegram: adding a trip or an expense step
+// by step, undoing it, the recent lists, search, opening and deleting an
+// entry, a contract's bill on demand and a driver's summary.
+//
+// An entry in progress lives on the chat's TelegramLink (flow), so a restart
+// or the server sleeping between two messages loses nothing. Every step
+// sends one prompt; when it is answered the prompt is edited down to the
+// answer, so the chat reads as a record of what was entered.
+//
+// Everyone linked to an account may add and delete (the owner chose this:
+// it is family). Every read and write is limited to the link's userId.
+//
+// Wording lives in ./entryFormat.js. Trip money is ../tripMath.js, the
+// app's own formulas.
+
+const crypto = require('crypto');
+const api = require('./api');
+const ef = require('./entryFormat');
+const { escapeHtml, date: fmtDate } = require('./format');
+const { safeSend, safeEdit } = require('./send');
+const TelegramLink = require('../../models/TelegramLink');
+const Trip = require('../../models/Trip');
+const Expense = require('../../models/Expense');
+const Vehicle = require('../../models/Vehicle');
+const Contract = require('../../models/Contract');
+const Driver = require('../../models/Driver');
+const { contractBillPdf } = require('../contractBillPdf');
+const math = require('../tripMath');
+const { businessNow, startOfBusinessToday } = require('../../utils/clock');
+const { sameName } = require('../../utils/names');
+const { containsRegex, vehicleIdsMatching } = require('../../utils/search');
+
+/** An unfinished entry is dropped after this long without an answer. */
+const FLOW_MINUTES = 60;
+
+const TRIP_POPULATE = [
+  { path: 'contractId', select: 'contractName' },
+  { path: 'vehicleId', select: 'vehicleNumber', options: { excludeClassification: true } }
+];
+
+// ---------------------------------------------------------------- state
+
+const flowAlive = (flow) => Boolean(flow && flow.expiresAt && new Date(flow.expiresAt) > new Date());
+
+const dayString = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** A stored "2026-11-30" as that day's midnight (the app's convention). */
+function dayFrom(value) {
+  const [y, m, d] = String(value).split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+const today = () => businessNow();
+const startOfToday = () => startOfBusinessToday();
+
+/** Saves the entry, renewing its hour. Clears a waiting renewal. */
+async function saveFlow(link, flow) {
+  flow.expiresAt = new Date(Date.now() + FLOW_MINUTES * 60 * 1000);
+  await TelegramLink.updateOne({ _id: link._id }, { $set: { flow, pending: null } });
+  link.flow = flow;
+  link.pending = null;
+}
+
+async function endFlow(link) {
+  await TelegramLink.updateOne({ _id: link._id }, { $set: { flow: null } });
+  link.flow = null;
+}
+
+function newFlow(kind, step) {
+  return { kind, step, data: {}, nonce: crypto.randomBytes(4).toString('hex'), promptId: null };
+}
+
+/** Sends a prompt and remembers it as the one whose buttons count. */
+async function showPrompt(link, chatId, { text, keyboard }) {
+  const message = await safeSend(chatId, text, keyboard ? { reply_markup: keyboard } : undefined);
+  link.flow.promptId = message ? message.message_id : null;
+  await saveFlow(link, link.flow);
+}
+
+/** Turns the current prompt into a record of its answer (its buttons go). */
+async function closePrompt(chatId, flow, text) {
+  if (flow.promptId) await safeEdit(chatId, flow.promptId, text);
+}
+
+// ----------------------------------------------------------------- lookups
+
+const vehiclesOf = (userId) => Vehicle.find({ userId })
+  .select('vehicleNumber model')
+  .setOptions({ excludeClassification: true })
+  .sort({ createdAt: -1 })
+  .lean();
+
+const driversOf = (userId) => Driver.find({ userId }).sort({ name: 1 }).lean();
+
+/** With its type populated, for the rates. */
+const vehicleWithRates = (userId, id) => Vehicle.findOne({ _id: id, userId }).lean().catch(() => null);
+
+const findOwned = (Model, userId, id) => (id
+  ? Model.findOne({ _id: id, userId }).lean().catch(() => null)
+  : Promise.resolve(null));
+
+/** Where the vehicle's last trip ended: the next one usually starts there. */
+async function lastEndKm(userId, vehicleId) {
+  const trip = await Trip.findOne({ userId, vehicleId, endKm: { $ne: null } })
+    .sort({ tripDate: -1, createdAt: -1 })
+    .select('endKm')
+    .lean();
+  return typeof trip?.endKm === 'number' ? trip.endKm : null;
+}
+
+// ------------------------------------------------------------------ prompts
+
+/** Sends the prompt for the entry's current step. */
+async function ask(link, chatId) {
+  const flow = link.flow;
+  const { nonce, data } = flow;
+  const userId = link.userId;
+
+  switch (flow.step) {
+    case 'type':
+      return showPrompt(link, chatId, ef.tripTypePrompt(nonce));
+    case 'contract': {
+      const contracts = await Contract.find({ userId, contractEndDate: { $gte: startOfToday() } })
+        .sort({ contractName: 1 }).lean();
+      return showPrompt(link, chatId, contracts.length
+        ? ef.contractPrompt(nonce, contracts)
+        : ef.noContractsPrompt(nonce));
+    }
+    case 'vehicle': {
+      const vehicles = await vehiclesOf(userId);
+      if (vehicles.length === 0) {
+        await endFlow(link);
+        return safeSend(chatId, ef.NO_VEHICLES);
+      }
+      return showPrompt(link, chatId, ef.vehiclePrompt(nonce, vehicles, { allowNone: flow.kind === 'expense' }));
+    }
+    case 'driver':
+      return showPrompt(link, chatId, ef.driverPrompt(nonce, await driversOf(userId)));
+    case 'driverName':
+      return showPrompt(link, chatId, ef.newDriverNamePrompt(nonce));
+    case 'driverPhone':
+      return showPrompt(link, chatId, ef.newDriverPhonePrompt(nonce, data.newDriverName));
+    case 'date':
+      return showPrompt(link, chatId, ef.datePrompt(nonce,
+        flow.kind === 'trip' ? '📅 ഏത് ദിവസത്തെ ട്രിപ്പ് ആണ്?' : '📅 ഏത് ദിവസത്തെ ചെലവാണ്?'));
+    case 'dateText':
+      return showPrompt(link, chatId, ef.dateTextPrompt(nonce));
+    case 'startKm':
+      return showPrompt(link, chatId, ef.startKmPrompt(nonce, {
+        lastKm: await lastEndKm(userId, data.vehicleId),
+        optional: data.type === 'contract'
+      }));
+    case 'endKm':
+      return showPrompt(link, chatId, ef.endKmPrompt(nonce, data.startKm));
+    case 'clientName':
+      return showPrompt(link, chatId, ef.clientNamePrompt(nonce));
+    case 'clientPhone':
+      return showPrompt(link, chatId, ef.clientPhonePrompt(nonce));
+    case 'fare':
+      return showPrompt(link, chatId, ef.farePrompt(nonce, { noRates: !data.fareKnown }));
+    case 'discount':
+      return showPrompt(link, chatId, ef.discountPrompt(nonce));
+    case 'discountText':
+      return showPrompt(link, chatId, ef.discountTextPrompt(nonce));
+    case 'salary': {
+      const view = await tripView(link, data);
+      const auto = math.driverShare(view.money.chargedFare);
+      return showPrompt(link, chatId, ef.salaryPrompt(nonce, auto));
+    }
+    case 'note':
+      return showPrompt(link, chatId, ef.notePrompt(nonce, Boolean(data.notes)));
+    case 'category':
+      return showPrompt(link, chatId, ef.categoryPrompt(nonce));
+    case 'amount':
+      return showPrompt(link, chatId, ef.amountPrompt(nonce, data.category));
+    case 'litres':
+      return showPrompt(link, chatId, ef.litresPrompt(nonce));
+    case 'odometer':
+      return showPrompt(link, chatId, ef.odometerPrompt(nonce));
+    case 'query':
+      return showPrompt(link, chatId, ef.searchPrompt(nonce));
+    case 'summary':
+      return showPrompt(link, chatId, await summaryOf(link));
+    default:
+      throw new Error(`Unknown step ${flow.step}`);
+  }
+}
+
+// ----------------------------------------------------------------- summary
+
+/** Names and money for a trip draft. */
+async function tripView(link, data) {
+  const [vehicle, contract, driver] = await Promise.all([
+    vehicleWithRates(link.userId, data.vehicleId),
+    data.type === 'contract' ? findOwned(Contract, link.userId, data.contractId) : null,
+    findOwned(Driver, link.userId, data.driverId)
+  ]);
+  const rates = math.vehicleRates(vehicle);
+  return {
+    vehicle,
+    contract,
+    driver,
+    rates,
+    vehicleNumber: vehicle?.vehicleNumber || '?',
+    contractName: contract?.contractName || null,
+    driverName: driver?.name || '?',
+    date: dayFrom(data.date),
+    money: math.tripMoney(data, { rates, contract })
+  };
+}
+
+async function summaryOf(link) {
+  const { data, nonce, kind } = link.flow;
+  if (kind === 'trip') {
+    return ef.tripSummary(nonce, data, await tripView(link, data), today());
+  }
+  const vehicle = data.vehicleId ? await findOwned(Vehicle, link.userId, data.vehicleId) : null;
+  return ef.expenseSummary(nonce, data, {
+    vehicleNumber: vehicle?.vehicleNumber || null,
+    date: dayFrom(data.date)
+  }, today());
+}
+
+/** The summary message without its buttons, for when it is left behind. */
+async function summaryText(link) {
+  return (await summaryOf(link)).text;
+}
+
+// --------------------------------------------------------------- starting
+
+async function startTrip(link, chatId) {
+  link.flow = newFlow('trip', 'type');
+  return ask(link, chatId);
+}
+
+async function startExpense(link, chatId) {
+  link.flow = newFlow('expense', 'category');
+  return ask(link, chatId);
+}
+
+async function startSearch(link, chatId) {
+  link.flow = newFlow('search', 'query');
+  return ask(link, chatId);
+}
+
+/** Moves to [step] and asks for it. */
+async function goTo(link, chatId, step) {
+  link.flow.step = step;
+  return ask(link, chatId);
+}
+
+/** After the date: trips ask for km, expenses are ready to check. */
+const afterDate = (link, chatId) =>
+  goTo(link, chatId, link.flow.kind === 'trip' ? 'startKm' : 'summary');
+
+/** After the client (savari): the fare from the km, or asked for. */
+async function afterClient(link, chatId) {
+  const data = link.flow.data;
+  const vehicle = await vehicleWithRates(link.userId, data.vehicleId);
+  const rates = math.vehicleRates(vehicle);
+  const distance = data.endKm - data.startKm;
+  if (rates.fixedRateFor5Km > 0) {
+    data.fare = math.savariFare(distance, rates.fixedRateFor5Km, rates.perKmRate);
+    data.fareKnown = true;
+    data.fareManual = false;
+    return goTo(link, chatId, 'summary');
+  }
+  data.fareKnown = false;
+  return goTo(link, chatId, 'fare');
+}
+
+// ------------------------------------------------------------ the answers
+
+const STEP_LABELS = {
+  driverName: '✍️ പുതിയ ഡ്രൈവർ',
+  driverPhone: '📞 ഫോൺ',
+  dateText: '📅 തീയതി',
+  startKm: '📏 തുടങ്ങിയ കി.മീ',
+  endKm: '🏁 തീർന്ന കി.മീ',
+  clientName: '👤 യാത്രക്കാരൻ',
+  clientPhone: '📞 ഫോൺ',
+  fare: '💵 നിരക്ക്',
+  discountText: '🏷️ കിഴിവ്',
+  salary: '🧑‍✈️ ഡ്രൈവർക്ക്',
+  note: '📝 കുറിപ്പ്',
+  amount: '💵 തുക',
+  litres: '⛽ ലിറ്റർ',
+  odometer: '🔢 മീറ്റർ',
+  query: '🔎 തിരയുന്നത്'
+};
+
+/** He typed something while an entry is in progress. */
+async function handleText(link, chatId, rawText) {
+  const flow = link.flow;
+  const text = String(rawText || '').trim();
+  const data = flow.data;
+
+  if (/^(വേണ്ട|cancel|\/cancel|റദ്ദാക്കുക)$/i.test(text)) {
+    await closePrompt(chatId, flow, ef.CANCELLED);
+    await endFlow(link);
+    return null;
+  }
+
+  const again = (message) => safeSend(chatId, `⚠️ ${message}`);
+  const record = (value) => closePrompt(chatId, flow, ef.answered(STEP_LABELS[flow.step], value));
+  const number = (min = 0, { above = false } = {}) => {
+    const value = ef.parseNumber(text);
+    if (value === null) return { error: ef.NOT_A_NUMBER };
+    if (above ? value <= min : value < min) return { error: ef.NOT_A_NUMBER };
+    return { value };
+  };
+
+  switch (flow.step) {
+    case 'driverName': {
+      const name = text.replace(/\s+/g, ' ').slice(0, 60);
+      if (!name) return again('പേര് അയക്കൂ.');
+      const existing = (await driversOf(link.userId)).find((d) => sameName(d.name, name));
+      await record(name);
+      if (existing) {
+        // Already there: use them, rather than make a second "Girish".
+        data.driverId = String(existing._id);
+        await safeSend(chatId, `ℹ️ <b>${escapeHtml(existing.name)}</b> ഇപ്പോൾ തന്നെ ഡ്രൈവർ ലിസ്റ്റിൽ ഉണ്ട്. അവരെ തന്നെ എടുത്തു.`);
+        return goTo(link, chatId, 'date');
+      }
+      data.newDriverName = name;
+      return goTo(link, chatId, 'driverPhone');
+    }
+    case 'driverPhone': {
+      const phone = text.slice(0, 20);
+      if ((phone.match(/\d/g) || []).length < 6) return again('ശരിയായ ഫോൺ നമ്പർ അയക്കൂ (ഉദാ: 9876543210).');
+      const driver = await Driver.create({ name: data.newDriverName, phone, userId: link.userId });
+      await record(phone);
+      data.driverId = String(driver._id);
+      delete data.newDriverName;
+      await safeSend(chatId, `✅ <b>${escapeHtml(driver.name)}</b>-നെ ഡ്രൈവർ ലിസ്റ്റിൽ ചേർത്തു.`);
+      return goTo(link, chatId, 'date');
+    }
+    case 'dateText': {
+      const parsed = ef.parseEntryDate(text, today());
+      if (parsed.error) return again(parsed.error);
+      data.date = dayString(parsed.date);
+      await record(fmtDate(parsed.date));
+      return afterDate(link, chatId);
+    }
+    case 'startKm': {
+      const parsed = number(0);
+      if (parsed.error) return again(parsed.error);
+      data.startKm = parsed.value;
+      await record(ef.km(parsed.value));
+      return goTo(link, chatId, 'endKm');
+    }
+    case 'endKm': {
+      const parsed = number(0);
+      if (parsed.error) return again(parsed.error);
+      if (parsed.value <= data.startKm) {
+        return again(`തുടങ്ങിയ കി.മീ (${ef.km(data.startKm)})-നേക്കാൾ കൂടുതലാവണം. ഒന്നുകൂടി നോക്കി അയക്കാമോ?`);
+      }
+      data.endKm = parsed.value;
+      await record(ef.km(parsed.value));
+      return goTo(link, chatId, data.type === 'savari' ? 'clientName' : 'summary');
+    }
+    case 'clientName': {
+      const name = text.replace(/\s+/g, ' ').slice(0, 80);
+      if (!name) return again('യാത്രക്കാരന്റെ പേര് അയക്കൂ.');
+      data.clientName = name;
+      await record(name);
+      return goTo(link, chatId, 'clientPhone');
+    }
+    case 'clientPhone': {
+      if (ef.isSkipWord(text)) {
+        data.clientMobile = null;
+        await record('ഇല്ല');
+      } else {
+        data.clientMobile = text.slice(0, 20);
+        await record(data.clientMobile);
+      }
+      return afterClient(link, chatId);
+    }
+    case 'fare': {
+      const parsed = number(0, { above: true });
+      if (parsed.error) return again(parsed.error);
+      data.fare = Math.round(parsed.value);
+      data.fareManual = true;
+      await record(`₹${data.fare}`);
+      return goTo(link, chatId, 'summary');
+    }
+    case 'discountText': {
+      const parsed = number(0);
+      if (parsed.error || parsed.value > 100) return again('0 മുതൽ 100 വരെയുള്ള ഒരു സംഖ്യ അയക്കൂ.');
+      data.discountPercent = parsed.value;
+      await record(`${ef.km(parsed.value)}%`);
+      return goTo(link, chatId, 'summary');
+    }
+    case 'salary': {
+      const parsed = number(0);
+      if (parsed.error) return again(parsed.error);
+      data.salary = Math.round(parsed.value);
+      data.salaryManual = true;
+      await record(`₹${data.salary}`);
+      return goTo(link, chatId, 'summary');
+    }
+    case 'note': {
+      if (!text) return again('കുറിപ്പ് എഴുതി അയക്കൂ.');
+      data.notes = text.slice(0, 500);
+      await record(data.notes);
+      return goTo(link, chatId, 'summary');
+    }
+    case 'amount': {
+      const parsed = number(0, { above: true });
+      if (parsed.error) return again('തുക പൂജ്യത്തിൽ കൂടുതലായിരിക്കണം. അക്കങ്ങൾ മാത്രം അയക്കൂ, ഉദാ: <b>2000</b>');
+      data.amount = parsed.value;
+      await record(`₹${ef.km(parsed.value)}`);
+      return goTo(link, chatId, data.category === 'fuel' ? 'litres' : 'vehicle');
+    }
+    case 'litres': {
+      if (ef.isSkipWord(text)) {
+        await record('ഇല്ല');
+        return goTo(link, chatId, 'vehicle');
+      }
+      const parsed = number(0, { above: true });
+      if (parsed.error) return again(parsed.error);
+      data.quantity = parsed.value;
+      await record(ef.km(parsed.value));
+      return goTo(link, chatId, 'vehicle');
+    }
+    case 'odometer': {
+      if (ef.isSkipWord(text)) {
+        delete data.odometer;
+        await record('ഇല്ല');
+        return goTo(link, chatId, 'summary');
+      }
+      const parsed = number(0);
+      if (parsed.error) return again(parsed.error);
+      data.odometer = parsed.value;
+      await record(ef.km(parsed.value));
+      return goTo(link, chatId, 'summary');
+    }
+    case 'query': {
+      const query = text.slice(0, 50);
+      if (!query) return again('എന്താണ് തിരയേണ്ടത്? ഒരു വാക്ക് അയക്കൂ.');
+      await record(query);
+      await endFlow(link);
+      return sendSearch(link, chatId, query);
+    }
+    default:
+      // A step answered with buttons.
+      return safeSend(chatId, ef.PRESS_A_BUTTON);
+  }
+}
+
+/** A button on the entry's current prompt. Returns the toast, if any. */
+async function handleFlowButton(link, query, { nonce, action, arg }) {
+  const chatId = query.message.chat.id;
+  const messageId = query.message.message_id;
+  const flow = link.flow;
+
+  if (!flowAlive(flow) || flow.nonce !== nonce || flow.promptId !== messageId) {
+    return ef.STALE;
+  }
+  const data = flow.data;
+  const record = (label, value) => closePrompt(chatId, flow, ef.answered(label, value));
+
+  if (action === 'x') {
+    await closePrompt(chatId, flow, ef.CANCELLED);
+    await endFlow(link);
+    return null;
+  }
+
+  switch (`${flow.step}:${action}`) {
+    case 'type:type':
+    case 'contract:type': {
+      data.type = arg === 'c' ? 'contract' : 'savari';
+      await record('🚕 തരം', ef.TYPE_WORDS[data.type]);
+      return goTo(link, chatId, data.type === 'contract' ? 'contract' : 'vehicle');
+    }
+    case 'category:cat': {
+      if (!ef.CATEGORIES[arg]) return ef.STALE;
+      data.category = arg;
+      await record('🧾 ചെലവ്', ef.CATEGORIES[arg]);
+      return goTo(link, chatId, 'amount');
+    }
+    case 'contract:con': {
+      const contract = await findOwned(Contract, link.userId, arg);
+      if (!contract) return 'ഈ കരാർ ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
+      Object.assign(data, {
+        contractId: String(contract._id),
+        vehicleId: String(contract.vehicleId),
+        fare: Math.round(contract.rate),
+        fareKnown: true,
+        clientName: contract.contractName,
+        clientMobile: contract.contactPhone || null
+      });
+      await record('📄 കരാർ', contract.contractName);
+      return goTo(link, chatId, 'driver');
+    }
+    case 'vehicle:veh': {
+      if (arg === 'none' && flow.kind === 'expense') {
+        data.vehicleId = null;
+        await record('🚗 വാഹനം', 'ഒരു വാഹനത്തിനുമല്ല');
+        return goTo(link, chatId, 'date');
+      }
+      const vehicle = await findOwned(Vehicle, link.userId, arg);
+      if (!vehicle) return 'ഈ വാഹനം ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
+      data.vehicleId = String(vehicle._id);
+      await record('🚗 വാഹനം', vehicle.vehicleNumber);
+      return goTo(link, chatId, flow.kind === 'trip' ? 'driver' : 'date');
+    }
+    case 'driver:drv': {
+      if (arg === 'new') {
+        await record('🧑‍✈️ ഡ്രൈവർ', 'പുതിയ ആൾ');
+        return goTo(link, chatId, 'driverName');
+      }
+      const driver = await findOwned(Driver, link.userId, arg);
+      if (!driver) return 'ഈ ഡ്രൈവറെ ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
+      data.driverId = String(driver._id);
+      await record('🧑‍✈️ ഡ്രൈവർ', driver.name);
+      return goTo(link, chatId, 'date');
+    }
+    case 'date:day': {
+      if (arg === 'o') {
+        await record('📅 തീയതി', 'വേറെ ദിവസം');
+        return goTo(link, chatId, 'dateText');
+      }
+      const day = new Date(startOfToday());
+      if (arg === 'y') day.setDate(day.getDate() - 1);
+      data.date = dayString(day);
+      await record('📅 തീയതി', `${fmtDate(day)} (${arg === 'y' ? 'ഇന്നലെ' : 'ഇന്ന്'})`);
+      return afterDate(link, chatId);
+    }
+    case 'startKm:skm': {
+      const value = Number(arg);
+      if (!Number.isFinite(value) || value < 0) return ef.STALE;
+      data.startKm = value;
+      await record('📏 തുടങ്ങിയ കി.മീ', ef.km(value));
+      return goTo(link, chatId, 'endKm');
+    }
+    case 'startKm:skip': {
+      if (data.type !== 'contract') return ef.STALE;
+      data.startKm = null;
+      data.endKm = null;
+      await record('📏 കി.മീ', 'ഇല്ല');
+      return goTo(link, chatId, 'summary');
+    }
+    case 'clientPhone:skip':
+      data.clientMobile = null;
+      await record('📞 ഫോൺ', 'ഇല്ല');
+      return afterClient(link, chatId);
+    case 'litres:skip':
+      delete data.quantity;
+      await record('⛽ ലിറ്റർ', 'ഇല്ല');
+      return goTo(link, chatId, 'vehicle');
+    case 'odometer:skip':
+      delete data.odometer;
+      await record('🔢 മീറ്റർ', 'ഇല്ല');
+      return goTo(link, chatId, 'summary');
+    case 'note:skip':
+      delete data.notes;
+      await record('📝 കുറിപ്പ്', 'ഇല്ല');
+      return goTo(link, chatId, 'summary');
+    case 'discount:dis': {
+      if (arg === 'o') {
+        await record('🏷️ കിഴിവ്', 'വേറെ ശതമാനം');
+        return goTo(link, chatId, 'discountText');
+      }
+      const percent = Number(arg);
+      if (!Number.isFinite(percent) || percent < 0 || percent > 100) return ef.STALE;
+      data.discountPercent = percent;
+      await record('🏷️ കിഴിവ്', percent === 0 ? 'ഇല്ല' : `${percent}%`);
+      return goTo(link, chatId, 'summary');
+    }
+    case 'salary:sal':
+      data.salaryManual = false;
+      delete data.salary;
+      await record('🧑‍✈️ ഡ്രൈവർക്ക്', '25%');
+      return goTo(link, chatId, 'summary');
+    case 'summary:paid': {
+      data.salaryPaid = !data.salaryPaid;
+      await saveFlow(link, flow);
+      const summary = await summaryOf(link);
+      await safeEdit(chatId, messageId, summary.text, { reply_markup: summary.keyboard });
+      return data.salaryPaid ? 'ശമ്പളം കൊടുത്തു എന്ന് ചേർക്കും' : 'ശമ്പളം കൊടുത്തിട്ടില്ല എന്ന് ചേർക്കും';
+    }
+    case 'summary:ed': {
+      const next = { fare: 'fare', dis: 'discount', sal: 'salary', note: 'note', odo: 'odometer' }[arg];
+      if (!next || (next === 'discount' && data.type !== 'savari')) return ef.STALE;
+      if ((next === 'fare' || next === 'discount' || next === 'salary') && flow.kind !== 'trip') return ef.STALE;
+      if (next === 'odometer' && flow.kind !== 'expense') return ef.STALE;
+      await closePrompt(chatId, flow, await summaryText(link));
+      if (next === 'fare') data.fareKnown = true;
+      return goTo(link, chatId, next);
+    }
+    case 'summary:save':
+      return flow.kind === 'trip'
+        ? saveTrip(link, chatId, messageId, nonce)
+        : saveExpense(link, chatId, messageId, nonce);
+    default:
+      return ef.STALE;
+  }
+}
+
+// ------------------------------------------------------------------ saving
+
+/**
+ * Claims the entry by clearing it, so a double tap (or the same summary
+ * open twice) saves once. Returns the entry, or null if already taken.
+ */
+async function claim(link, nonce) {
+  const before = await TelegramLink.findOneAndUpdate(
+    { _id: link._id, 'flow.nonce': nonce, 'flow.step': 'summary' },
+    { $set: { flow: null } }
+  ).lean();
+  return before?.flow || null;
+}
+
+/** Puts a claimed entry back after a failed save, so Save can be pressed again. */
+async function release(link, flow) {
+  await TelegramLink.updateOne({ _id: link._id, flow: null }, { $set: { flow } });
+}
+
+async function saveTrip(link, chatId, messageId, nonce) {
+  const flow = await claim(link, nonce);
+  if (!flow) return ef.STALE;
+  const data = flow.data;
+  try {
+    const view = await tripView(link, data);
+    if (!view.vehicle || !view.driver || (data.type === 'contract' && !view.contract)) {
+      throw new Error('vehicle, driver or contract no longer exists');
+    }
+    const trip = await Trip.create({
+      tripType: data.type,
+      ...(data.type === 'contract' ? { contractId: view.contract._id } : {}),
+      vehicleId: view.vehicle._id,
+      clientName: data.clientName,
+      clientMobile: data.clientMobile || null,
+      driverId: view.driver._id,
+      driverName: view.driver.name,
+      driverSalaryPaid: Boolean(data.salaryPaid),
+      ...view.money.fields,
+      tripDate: dayFrom(data.date),
+      notes: data.notes || null,
+      userId: link.userId,
+      // The app's convention: when it was entered, as Kerala's wall clock.
+      createdAt: businessNow()
+    });
+    link.flow = null;
+    await safeEdit(chatId, messageId, ef.tripSavedText(trip), {
+      reply_markup: ef.undoKeyboard('t', trip._id)
+    });
+    return 'ചേർത്തു 👍';
+  } catch (error) {
+    console.error('Telegram trip save failed:', error.message);
+    await release(link, flow);
+    return ef.SAVE_FAILED;
+  }
+}
+
+async function saveExpense(link, chatId, messageId, nonce) {
+  const flow = await claim(link, nonce);
+  if (!flow) return ef.STALE;
+  const data = flow.data;
+  try {
+    if (data.vehicleId && !(await findOwned(Vehicle, link.userId, data.vehicleId))) {
+      throw new Error('vehicle no longer exists');
+    }
+    const expense = await Expense.create({
+      category: data.category,
+      amount: data.amount,
+      expenseDate: dayFrom(data.date),
+      ...(data.vehicleId ? { vehicleId: data.vehicleId } : {}),
+      ...(data.quantity ? { quantity: data.quantity } : {}),
+      ...(data.odometer ? { odometer: data.odometer } : {}),
+      ...(data.notes ? { notes: data.notes } : {}),
+      userId: link.userId
+    });
+    link.flow = null;
+    await safeEdit(chatId, messageId, ef.expenseSavedText(expense), {
+      reply_markup: ef.undoKeyboard('e', expense._id)
+    });
+    return 'ചേർത്തു 👍';
+  } catch (error) {
+    console.error('Telegram expense save failed:', error.message);
+    await release(link, flow);
+    return ef.SAVE_FAILED;
+  }
+}
+
+/** Undo, within UNDO_MINUTES of saving (the id carries when it was made). */
+async function undo(link, query, { what, id }) {
+  const chatId = query.message.chat.id;
+  const messageId = query.message.message_id;
+  const Model = what === 't' ? Trip : Expense;
+  const item = await Model.findOne({ _id: id, userId: link.userId }).lean();
+  if (!item) {
+    await safeEdit(chatId, messageId, what === 't' ? ef.GONE_TRIP : ef.GONE_EXPENSE);
+    return null;
+  }
+  const age = Date.now() - item._id.getTimestamp().getTime();
+  if (age > ef.UNDO_MINUTES * 60 * 1000) {
+    await safeEdit(chatId, messageId, what === 't' ? ef.tripSavedText(item) : ef.expenseSavedText(item));
+    return ef.UNDO_TOO_LATE;
+  }
+  await Model.deleteOne({ _id: item._id, userId: link.userId });
+  await safeEdit(chatId, messageId, what === 't' ? ef.UNDONE_TRIP : ef.UNDONE_EXPENSE);
+  return 'പിൻവലിച്ചു';
+}
+
+// ------------------------------------------------------------ recent lists
+
+async function recentPage(link, what, page) {
+  const skip = page * ef.PAGE;
+  if (what === 't') {
+    const trips = await Trip.find({ userId: link.userId })
+      .populate(TRIP_POPULATE)
+      .sort({ tripDate: -1, createdAt: -1 })
+      .skip(skip)
+      .limit(ef.PAGE + 1)
+      .lean();
+    return ef.recentTrips(trips.slice(0, ef.PAGE), page, trips.length > ef.PAGE);
+  }
+  const expenses = await Expense.find({ userId: link.userId })
+    .populate({ path: 'vehicleId', select: 'vehicleNumber', options: { excludeClassification: true } })
+    .sort({ expenseDate: -1, createdAt: -1 })
+    .skip(skip)
+    .limit(ef.PAGE + 1)
+    .lean();
+  return ef.recentExpenses(expenses.slice(0, ef.PAGE), page, expenses.length > ef.PAGE);
+}
+
+async function sendRecent(link, chatId) {
+  const { text, keyboard } = await recentPage(link, 't', 0);
+  return safeSend(chatId, text, { reply_markup: keyboard });
+}
+
+/** Paging and switching edit the list in place. */
+async function showRecent(link, query, { what, page }) {
+  const { text, keyboard } = await recentPage(link, what, page);
+  await safeEdit(query.message.chat.id, query.message.message_id, text, { reply_markup: keyboard });
+  return null;
+}
+
+// ------------------------------------------------------------------ search
+
+async function sendSearch(link, chatId, query) {
+  const userId = link.userId;
+  const rx = containsRegex(query);
+  const [vehicleIds, contractIds] = await Promise.all([
+    vehicleIdsMatching(Vehicle, userId, query),
+    Contract.distinct('_id', { userId, contractName: rx })
+  ]);
+  const lower = query.toLowerCase();
+  const categories = Object.entries(ef.CATEGORIES)
+    .filter(([key, label]) => label.includes(query) || key.toLowerCase().includes(lower))
+    .map(([key]) => key);
+
+  const [trips, expenses] = await Promise.all([
+    Trip.find({
+      userId,
+      $or: [
+        { clientName: rx },
+        { clientMobile: rx },
+        { driverName: rx },
+        { notes: rx },
+        { vehicleId: { $in: vehicleIds } },
+        { contractId: { $in: contractIds } }
+      ]
+    }).populate(TRIP_POPULATE).sort({ tripDate: -1, createdAt: -1 }).limit(ef.PAGE + 1).lean(),
+    Expense.find({
+      userId,
+      $or: [
+        { notes: rx },
+        { vehicleId: { $in: vehicleIds } },
+        ...(categories.length ? [{ category: { $in: categories } }] : [])
+      ]
+    }).populate({ path: 'vehicleId', select: 'vehicleNumber', options: { excludeClassification: true } })
+      .sort({ expenseDate: -1, createdAt: -1 }).limit(5).lean()
+  ]);
+
+  const { text, keyboard } = ef.searchResults(query, trips.slice(0, ef.PAGE), expenses, {
+    moreTrips: trips.length > ef.PAGE
+  });
+  return safeSend(chatId, text, { reply_markup: keyboard });
+}
+
+// ------------------------------------------------------- open and delete
+
+async function open(link, query, { what, id }) {
+  const chatId = query.message.chat.id;
+  if (what === 't') {
+    const trip = await Trip.findOne({ _id: id, userId: link.userId }).populate(TRIP_POPULATE).lean();
+    if (!trip) return ef.GONE_TRIP;
+    const driver = trip.driverId ? await findOwned(Driver, link.userId, trip.driverId) : null;
+    const { text, keyboard } = ef.tripDetails(trip, { driverPhone: driver?.phone || null });
+    await safeSend(chatId, text, { reply_markup: keyboard });
+    return null;
+  }
+  const expense = await Expense.findOne({ _id: id, userId: link.userId })
+    .populate({ path: 'vehicleId', select: 'vehicleNumber', options: { excludeClassification: true } })
+    .lean();
+  if (!expense) return ef.GONE_EXPENSE;
+  const { text, keyboard } = ef.expenseDetails(expense);
+  await safeSend(chatId, text, { reply_markup: keyboard });
+  return null;
+}
+
+async function askDelete(link, query, { what, id }) {
+  const Model = what === 't' ? Trip : Expense;
+  const item = await Model.findOne({ _id: id, userId: link.userId }).lean();
+  if (!item) return what === 't' ? ef.GONE_TRIP : ef.GONE_EXPENSE;
+  const { text, keyboard } = ef.deleteQuestion(what, item);
+  await safeSend(query.message.chat.id, text, { reply_markup: keyboard });
+  return null;
+}
+
+async function confirmDelete(link, query, { what, id }) {
+  const Model = what === 't' ? Trip : Expense;
+  const deleted = await Model.findOneAndDelete({ _id: id, userId: link.userId });
+  const text = !deleted
+    ? (what === 't' ? ef.GONE_TRIP : ef.GONE_EXPENSE)
+    : (what === 't' ? ef.DELETED_TRIP : ef.DELETED_EXPENSE);
+  await safeEdit(query.message.chat.id, query.message.message_id, text);
+  return deleted ? 'ഡിലീറ്റ് ചെയ്തു' : null;
+}
+
+async function declineDelete(query) {
+  await safeEdit(query.message.chat.id, query.message.message_id, ef.NOT_DELETED);
+  return null;
+}
+
+// -------------------------------------------------------------------- bill
+
+async function sendBillContracts(link, chatId) {
+  // Running contracts first, then the most recently ended.
+  const contracts = await Contract.find({ userId: link.userId })
+    .sort({ contractEndDate: -1 })
+    .limit(20)
+    .lean();
+  const { text, keyboard } = ef.billContractPrompt(contracts);
+  return safeSend(chatId, text, keyboard ? { reply_markup: keyboard } : undefined);
+}
+
+async function bill(link, query, { contractId, year, month, lang }) {
+  const chatId = query.message.chat.id;
+  const messageId = query.message.message_id;
+  const contract = await findOwned(Contract, link.userId, contractId);
+  if (!contract) return 'ഈ കരാർ ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
+
+  if (!year) {
+    const { text, keyboard } = ef.billMonthPrompt(contract, today());
+    await safeEdit(chatId, messageId, text, { reply_markup: keyboard });
+    return null;
+  }
+  if (!lang) {
+    const { text, keyboard } = ef.billLanguagePrompt(contract, year, month);
+    await safeEdit(chatId, messageId, text, { reply_markup: keyboard });
+    return null;
+  }
+
+  const start = new Date(year, month - 1, 1, 0, 0, 0, 0);
+  const end = new Date(year, month, 0, 23, 59, 59, 999);
+  const trips = await Trip.countDocuments({
+    userId: link.userId, contractId: contract._id, tripType: 'contract', tripDate: { $gte: start, $lte: end }
+  });
+  if (trips === 0) {
+    await safeEdit(chatId, messageId, ef.billNoTrips(contract.contractName, year, month));
+    return null;
+  }
+
+  await safeEdit(chatId, messageId, ef.billMaking(contract.contractName, year, month));
+  const made = await contractBillPdf({ userId: link.userId, contractId: contract._id, start, end, lang });
+  if (!made) return 'ഈ കരാർ ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
+  const ascii = contract.contractName.replace(/[^A-Za-z0-9 _-]/g, '').trim().slice(0, 40);
+  const filename = `bill-${ascii || 'contract'}-${year}-${String(month).padStart(2, '0')}.pdf`;
+  try {
+    await api.sendDocument(chatId, made.buffer, filename, `${contract.contractName} · ബിൽ`);
+  } catch (error) {
+    console.error('Telegram bill send failed:', error.message);
+    await safeEdit(chatId, messageId, 'ക്ഷമിക്കണം, ബിൽ അയക്കാനായില്ല. ഒന്നുകൂടി ശ്രമിക്കാമോ?');
+    return null;
+  }
+  await safeEdit(chatId, messageId, ef.billSent(contract.contractName, year, month));
+  return null;
+}
+
+// ------------------------------------------------------------------ driver
+
+async function sendDriverPicker(link, chatId) {
+  const { text, keyboard } = ef.driverPickPrompt(await driversOf(link.userId));
+  return safeSend(chatId, text, keyboard ? { reply_markup: keyboard } : undefined);
+}
+
+/** The same totals as the app's driver history screen (GET /drivers/:id/summary). */
+async function driverTotals(driver) {
+  const now = today();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const totalsFor = (extra) => Trip.aggregate([
+    { $match: { userId: driver.userId, driverId: driver._id, ...extra } },
+    {
+      $group: {
+        _id: null,
+        tripCount: { $sum: 1 },
+        salary: { $sum: '$driverSalary' },
+        distance: { $sum: { $ifNull: ['$distance', 0] } },
+        lastTripDate: { $max: '$tripDate' }
+      }
+    }
+  ]).then(([row]) => ({
+    tripCount: row?.tripCount || 0,
+    salary: row?.salary || 0,
+    distance: row?.distance || 0,
+    lastTripDate: row?.lastTripDate || null
+  }));
+  const [allTime, thisMonth, unpaid] = await Promise.all([
+    totalsFor({}),
+    totalsFor({ tripDate: { $gte: monthStart } }),
+    totalsFor({ driverSalaryPaid: false })
+  ]);
+  return { allTime, thisMonth, unpaid };
+}
+
+async function driver(link, query, { driverId, action }) {
+  const chatId = query.message.chat.id;
+  const found = await Driver.findOne({ _id: driverId, userId: link.userId }).lean().catch(() => null);
+  if (!found) return 'ഈ ഡ്രൈവറെ ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
+
+  if (action === 't') {
+    const trips = await Trip.find({ userId: link.userId, driverId: found._id })
+      .populate(TRIP_POPULATE)
+      .sort({ tripDate: -1, createdAt: -1 })
+      .limit(ef.PAGE)
+      .lean();
+    const { text, keyboard } = ef.driverTrips(found, trips);
+    await safeSend(chatId, text, keyboard ? { reply_markup: keyboard } : undefined);
+    return null;
+  }
+
+  const { text, keyboard } = ef.driverSummaryText(found, await driverTotals(found), today());
+  // From the driver list: the list becomes the summary.
+  await safeEdit(chatId, query.message.message_id, text, { reply_markup: keyboard });
+  return null;
+}
+
+// ---------------------------------------------------------------- dispatch
+
+/**
+ * A button that belongs here. [parsed] from entryFormat.parseCallback.
+ * Returns the toast to show, if any. Driver "pay" and the menu are the
+ * bot's (they reuse its salary and report messages).
+ */
+async function handleButton(link, query, parsed) {
+  switch (parsed.kind) {
+    case 'flow': return handleFlowButton(link, query, parsed);
+    case 'undo': return undo(link, query, parsed);
+    case 'recent': return showRecent(link, query, parsed);
+    case 'open': return open(link, query, parsed);
+    case 'deleteAsk': return askDelete(link, query, parsed);
+    case 'delete': return confirmDelete(link, query, parsed);
+    case 'deleteNo': return declineDelete(query);
+    case 'bill': return bill(link, query, parsed);
+    case 'driver': return driver(link, query, parsed);
+    default: return null;
+  }
+}
+
+/** The greeting with the bottom buttons, then the menu. */
+async function sendMenu(chatId, name, quickKeyboard) {
+  await safeSend(chatId, ef.greetingText(name), { reply_markup: quickKeyboard });
+  return safeSend(chatId, ef.MENU_TEXT, { reply_markup: ef.menuKeyboard() });
+}
+
+module.exports = {
+  FLOW_MINUTES,
+  flowAlive,
+  startTrip,
+  startExpense,
+  startSearch,
+  handleText,
+  handleButton,
+  sendRecent,
+  sendBillContracts,
+  sendDriverPicker,
+  sendMenu
+};

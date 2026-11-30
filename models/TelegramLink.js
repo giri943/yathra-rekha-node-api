@@ -34,6 +34,15 @@ const telegramLinkSchema = new mongoose.Schema({
       expiresAt: Date
     },
     default: null
+  },
+  // A trip, expense or search being entered step by step (services/telegram/
+  // entry.js): { kind, step, data, nonce, expiresAt, promptId }. Kept here,
+  // not in memory, so a server restart or sleep mid-entry loses nothing. The
+  // nonce ties buttons to this one entry, so an old message's buttons can't
+  // act on a newer one.
+  flow: {
+    type: mongoose.Schema.Types.Mixed,
+    default: null
   }
 }, {
   timestamps: true
