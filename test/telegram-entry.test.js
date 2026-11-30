@@ -18,6 +18,13 @@ process.env.TELEGRAM_BOT_TOKEN = 'test-token';
 process.env.TELEGRAM_BOT_USERNAME = 'yathrarekha_test_bot';
 
 const api = require('../services/telegram/api');
+const { checkTelegramHtml } = require('./telegramHtml');
+
+/** Messages Telegram would refuse; checked at the end. */
+const htmlErrors = [];
+const checkHtml = (text) => {
+  try { checkTelegramHtml(text); } catch (error) { htmlErrors.push(error.message); }
+};
 const bot = require('../services/telegram/bot');
 const Trip = require('../models/Trip');
 const Expense = require('../models/Expense');
@@ -38,12 +45,14 @@ let nextMessageId = 1;
 const screen = new Map();
 
 api.sendMessage = async (chatId, text, extra = {}) => {
+  checkHtml(text);
   const message = { kind: 'send', chatId, text, extra, message_id: nextMessageId++ };
   outbox.push(message);
   screen.set(message.message_id, { chatId, text, markup: extra.reply_markup || null });
   return message;
 };
 api.editMessageText = async (chatId, messageId, text, extra = {}) => {
+  checkHtml(text);
   outbox.push({ kind: 'edit', chatId, messageId, text, extra });
   screen.set(messageId, { chatId, text, markup: extra.reply_markup || null });
 };
@@ -187,7 +196,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
 
     await tap('കിഴിവ്');
     await tap('10%');
-    assert.match(lastSent().text, /കിഴിവ് 10%: −₹48 → വാങ്ങേണ്ടത് <b>₹427<\/b>/);
+    assert.match(lastSent().text, /കിഴിവ് 10%: −₹48\n💵 വാങ്ങേണ്ടത്: <b>₹427<\/b>/);
     assert.match(lastSent().text, /ഡ്രൈവർക്ക്: <b>₹107<\/b>/);
 
     const summaryId = await tap('ശമ്പളം കൊടുത്തു');
@@ -405,7 +414,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     await say('📋 അടുത്തിടെ');
     const list = lastSent();
     assert.match(list.text, /അടുത്തിടെയുള്ള ട്രിപ്പുകൾ/);
-    const lines = list.text.split('\n').filter((l) => /^\d+\./.test(l));
+    const lines = list.text.match(/<b>\d+\.<\/b>[^\n]*/g);
     assert.match(lines[0], /ABC School/, 'today\'s contract trip first');
 
     // Kunjumon's trip, by its line number.
@@ -449,7 +458,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     assert.match(shownText(listId), /\(11–/, 'the same message shows the next page');
     await tap('ചെലവുകൾ കാണുക');
     assert.match(shownText(listId), /അടുത്തിടെയുള്ള ചെലവുകൾ/);
-    assert.match(shownText(listId), /ഇന്ധനം · ₹2,000 · KL-07-AB-1234/);
+    assert.match(shownText(listId), /ഇന്ധനം → <b>₹2,000<\/b>\n\d\d\/\d\d · KL-07-AB-1234/);
   });
 
   await t.test('search finds trips and expenses; nothing found says so', async () => {
@@ -606,11 +615,11 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     const text = message.text;
     assert.match(text, /\(ഇതുവരെ\)/);
     assert.match(text, /ആകെ <b>₹7,800<\/b> \(4 ചെലവ്\)/);
-    assert.match(text, /⛽ ഇന്ധനം: ₹3,000 · 20 ലിറ്റർ, ലിറ്ററിന് ₹100/, 'price per litre from the bills with litres only');
-    assert.match(text, /🔧 അറ്റകുറ്റപ്പണി: ₹4,500/);
+    assert.match(text, /⛽ ഇന്ധനം: <b>₹3,000<\/b>\n<i>20 ലിറ്റർ · ലിറ്ററിന് ₹100<\/i>/, 'price per litre from the bills with litres only');
+    assert.match(text, /🔧 അറ്റകുറ്റപ്പണി: <b>₹4,500<\/b>/);
     assert.ok(text.indexOf('അറ്റകുറ്റപ്പണി') < text.indexOf('ഇന്ധനം'), 'largest first');
-    assert.match(text, /🚗 KL 03 Q 5708: ₹7,500/);
-    assert.match(text, /🏢 ഒരു വാഹനത്തിനുമല്ല: ₹300/);
+    assert.match(text, /KL 03 Q 5708: <b>₹7,500<\/b>/);
+    assert.match(text, /🏢 ഒരു വാഹനത്തിനുമല്ല: <b>₹300<\/b>/);
     assert.match(text, /ഡ്രൈവർ ശമ്പളം: ₹700/);
     assert.match(text, /-ലെ ചെലവ്: ₹9,999/);
     assert.ok(!message.extra.reply_markup.inline_keyboard.flat().some((b) => b.text.includes('▶️')), 'no month after this one');
@@ -634,6 +643,10 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     outbox = [];
     await say('hello');
     assert.match(sent()[0].text, /നമസ്കാരം/, 'treated as a fresh "hi"');
+  });
+
+  await t.test('every message is HTML Telegram accepts', () => {
+    assert.deepEqual(htmlErrors, []);
   });
 
   await mongoose.connection.dropDatabase();

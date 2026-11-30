@@ -57,6 +57,29 @@ function money(amount) {
   return `${sign}₹${Math.abs(value).toLocaleString('en-IN')}`;
 }
 
+// ------------------------------------------------------------------ layout
+//
+// Long messages share one shape: a bold title, an italic line saying what it
+// is about, then sections, each a heading over a quote block (Telegram draws
+// it as a shaded card with a bar). Lists put each item on two lines with a
+// blank line between items; very long lists fold ("expandable"), showing a
+// few lines and a "show more". Hints go last, in italic.
+
+/** A shaded card. Empty parts are dropped; a run of blank lines becomes one. */
+function quote(lines, { fold = false } = {}) {
+  const body = lines
+    .filter((l) => l !== null && l !== undefined)
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return fold ? `<blockquote expandable>${body}</blockquote>` : `<blockquote>${body}</blockquote>`;
+}
+
+/** Items of two lines each, a blank line between them. */
+const items = (list) => list.join('\n\n');
+
+const hint = (text) => `<i>${text}</i>`;
+
 const date = (d) => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 const dayMonth = (d) => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
 const monthYear = (year, month) => `${MONTHS[month - 1]} ${year}`;
@@ -209,29 +232,28 @@ function documentsMessage(due, { all = false, contracts = [] } = {}) {
   }
   const sections = [];
   // The morning message opens with a greeting; the രേഖകൾ button just answers.
-  if (!all) sections.push('☀️ <b>സുപ്രഭാതം!</b> ഇന്ന് ശ്രദ്ധിക്കേണ്ട കാര്യങ്ങൾ:');
+  if (!all) sections.push(`☀️ <b>സുപ്രഭാതം!</b>\n${hint('ഇന്ന് ശ്രദ്ധിക്കേണ്ട കാര്യങ്ങൾ')}`);
   if (due.length > 0) {
     const overdue = due.some((d) => d.daysLeft < 0);
+    // Red: expired. Orange: within the week. Yellow: later this month.
+    const mark = (d) => (d.daysLeft < 0 ? '🔴' : d.daysLeft <= 7 ? '🟠' : '🟡');
     sections.push([
       all ? '🚗 <b>അടുത്ത 30 ദിവസത്തിൽ തീരുന്ന രേഖകൾ</b>' : '🚗 <b>വാഹന രേഖകൾ</b>',
-      '',
-      ...due.map((d) =>
-        `• <b>${escapeHtml(d.vehicleNumber)}</b>-ന്റെ ${d.label} ${dueWords(d.daysLeft)} (${date(d.expiry)})`
-      ),
-      '',
-      ...(overdue ? ['തീർന്നവ എത്രയും വേഗം പുതുക്കണേ.'] : []),
-      'പുതുക്കിക്കഴിഞ്ഞാൽ താഴെ "പുതുക്കി" അമർത്തി പുതിയ തീയതി പറഞ്ഞാൽ മതി, ബാക്കി ഞാൻ നോക്കിക്കോളാം.'
+      quote([items(due.map((d) =>
+        `${mark(d)} <b>${escapeHtml(d.vehicleNumber)}</b>-ന്റെ ${d.label}\n` +
+        `${dueWords(d.daysLeft)} (${date(d.expiry)})`
+      ))]),
+      ...(overdue ? ['⚠️ <b>തീർന്നവ എത്രയും വേഗം പുതുക്കണേ.</b>'] : []),
+      hint('പുതുക്കിക്കഴിഞ്ഞാൽ താഴെ "പുതുക്കി" അമർത്തി പുതിയ തീയതി പറഞ്ഞാൽ മതി, ബാക്കി ഞാൻ നോക്കിക്കോളാം.')
     ].join('\n'));
   }
   if (contracts.length > 0) {
     sections.push([
       '📄 <b>തീരാറായ കരാറുകൾ</b>',
-      '',
-      ...contracts.map((c) =>
-        `• <b>${escapeHtml(c.name)}</b> ${contractWords(c.daysLeft)} (${date(c.endDate)})`
-      ),
-      '',
-      'തുടരുന്നുണ്ടെങ്കിൽ ക്ലയന്റുമായി സംസാരിച്ച്, ആപ്പിൽ കരാറിന്റെ പുതിയ അവസാന തീയതി ചേർത്താൽ മതി.'
+      quote([items(contracts.map((c) =>
+        `<b>${escapeHtml(c.name)}</b>\n${contractWords(c.daysLeft)} (${date(c.endDate)})`
+      ))]),
+      hint('തുടരുന്നുണ്ടെങ്കിൽ ക്ലയന്റുമായി സംസാരിച്ച്, ആപ്പിൽ കരാറിന്റെ പുതിയ അവസാന തീയതി ചേർത്താൽ മതി.')
     ].join('\n'));
   }
   return sections.join('\n\n');
@@ -347,8 +369,8 @@ function tripLine(trip, today) {
     ? 'കരാർ'
     : `സവാരി${trip.distance ? `, ${Math.round(trip.distance)} കി.മീ` : ''}`;
   const vehicle = trip.vehicleNumber ? ` · ${escapeHtml(trip.vehicleNumber)}` : '';
-  return `• ${tripDay(new Date(trip.tripDate), today)} · ${escapeHtml(trip.clientName || '—')} ` +
-    `(${kind})${vehicle} — <b>${money(trip.driverSalary)}</b>`;
+  return `<b>${tripDay(new Date(trip.tripDate), today)}</b> · ${escapeHtml(trip.clientName || '—')}\n` +
+    `${kind}${vehicle} → <b>${money(trip.driverSalary)}</b>`;
 }
 
 /**
@@ -378,30 +400,30 @@ function groupByDriver(trips) {
 function salaryMessage(group, today) {
   const older = group.trips.filter((t) => daysBetween(new Date(t.tripDate), today) > 0).length;
   const count = `${group.trips.length} ട്രിപ്പിന്റേത്` +
-    (older > 0 && older < group.trips.length ? `, അതിൽ ${older} എണ്ണം മുമ്പത്തെ ദിവസങ്ങളിലേത്` : '') +
-    ':';
+    (older > 0 && older < group.trips.length ? `, അതിൽ ${older} എണ്ണം മുമ്പത്തെ ദിവസങ്ങളിലേത്` : '');
 
   const shown = group.trips.slice(-MAX_TRIP_LINES);
   const hidden = group.trips.slice(0, group.trips.length - shown.length);
   const lines = shown.map((t) => tripLine(t, today));
   if (hidden.length > 0) {
     const hiddenAmount = hidden.reduce((sum, t) => sum + (t.driverSalary || 0), 0);
-    lines.unshift(`• …പഴയ ${hidden.length} ട്രിപ്പ് കൂടി — <b>${money(hiddenAmount)}</b>`);
+    lines.unshift(`…പഴയ ${hidden.length} ട്രിപ്പ് കൂടി → <b>${money(hiddenAmount)}</b>`);
   }
 
   return [
     `💰 <b>${escapeHtml(group.driverName)}-ന് ${money(group.amount)}</b> കൊടുക്കാനുണ്ട്`,
-    count,
+    hint(count),
     '',
-    ...lines
+    // More than a couple of trips fold, so the paid button stays in view.
+    quote([items(lines)], { fold: lines.length > 2 })
   ].join('\n');
 }
 
 function salaryHeader(groups) {
   const total = groups.reduce((sum, g) => sum + g.amount, 0);
   const who = groups.length === 1 ? 'ഒരാൾക്ക്' : `${groups.length} പേർക്ക്`;
-  return `💰 <b>${who} ശമ്പളം കൊടുക്കാനുണ്ട്</b>, ആകെ <b>${money(total)}</b>.\n` +
-    'കൊടുത്തു കഴിഞ്ഞാൽ ഓരോരുത്തരുടെയും താഴെയുള്ള ബട്ടൺ ഒന്ന് അമർത്തിയാൽ മതി.';
+  return `💰 <b>${who} ശമ്പളം കൊടുക്കാനുണ്ട്</b>, ആകെ <b>${money(total)}</b>.\n\n` +
+    hint('കൊടുത്തു കഴിഞ്ഞാൽ ഓരോരുത്തരുടെയും താഴെയുള്ള ബട്ടൺ ഒന്ന് അമർത്തിയാൽ മതി.');
 }
 
 const NO_SALARY_PENDING = '✅ ആർക്കും ശമ്പളം ബാക്കിയില്ല. എല്ലാം തീർത്തു 👍';
@@ -476,41 +498,41 @@ function monthMessage(dashboard, { soFar = false } = {}) {
     soFar
       ? `📊 <b>ഈ മാസം ഇതുവരെ</b> (${title})`
       : `📊 <b>${title}-ലെ കണക്ക് റെഡി!</b>`,
+    hint(`${s.tripCount} ട്രിപ്പ്${tripKinds(s)}`),
     ''
   ];
 
   if (soFar) {
     const t = dashboard.today;
-    lines.push(`ഇന്ന് ഇതുവരെ ${t.tripCount} ട്രിപ്പ്, ${money(t.revenue)}.`, '');
+    lines.push(`☀️ ഇന്ന് ഇതുവരെ: ${t.tripCount} ട്രിപ്പ്, ${money(t.revenue)}`, '');
   }
 
-  lines.push(
-    `<b>${s.tripCount} ട്രിപ്പ്</b> ഓടി${tripKinds(s)}`,
-    `വരുമാനം <b>${money(s.revenue)}</b>`,
-    `ഡ്രൈവർ ശമ്പളം ${money(s.driverSalary)} · മറ്റ് ചെലവുകൾ ${money(s.otherExpense)}`,
+  lines.push(quote([
+    `💰 വരുമാനം: <b>${money(s.revenue)}</b>`,
+    `🧑‍✈️ ഡ്രൈവർ ശമ്പളം: ${money(s.driverSalary)}`,
+    `🧾 മറ്റ് ചെലവുകൾ: ${money(s.otherExpense)}`,
+    '',
     `ആകെ ${resultWords(s.profit)}`
-  );
+  ]));
 
   const unpaid = dashboard.unpaidDriverSalary;
   if (soFar && unpaid && unpaid.amount > 0) {
-    lines.push('', `ശമ്പളം ഇനിയും കൊടുക്കാനുണ്ട്: ${money(unpaid.amount)} (${unpaid.tripCount} ട്രിപ്പ്)`);
+    lines.push(`⏳ ശമ്പളം ഇനിയും കൊടുക്കാനുണ്ട്: <b>${money(unpaid.amount)}</b> (${unpaid.tripCount} ട്രിപ്പ്)`);
   }
 
   const clients = (dashboard.clients || []).slice(0, 3);
   if (clients.length > 0) {
-    lines.push('', '<b>കൂടുതൽ ഓട്ടം തന്നവർ</b>');
-    for (const c of clients) {
-      lines.push(`• ${escapeHtml(c.clientName)}: ${money(c.revenue)} (${c.tripCount} ട്രിപ്പ്)`);
-    }
+    lines.push('', '🏆 <b>കൂടുതൽ ഓട്ടം തന്നവർ</b>', quote([items(clients.map((c) =>
+      `<b>${escapeHtml(c.clientName)}</b>\n${money(c.revenue)} · ${c.tripCount} ട്രിപ്പ്`
+    ))]));
   }
 
   const vehicles = (dashboard.vehicles || []).slice(0, 3);
   if (vehicles.length > 0) {
-    lines.push('', '<b>വാഹനങ്ങൾ</b>');
-    for (const v of vehicles) {
-      const word = v.profit < 0 ? 'നഷ്ടം' : 'ലാഭം';
-      lines.push(`• ${escapeHtml(v.vehicleNumber)}: ${v.tripCount} ട്രിപ്പ്, ${money(Math.abs(v.profit))} ${word}`);
-    }
+    lines.push('', '🚗 <b>വാഹനങ്ങൾ</b>', quote([items(vehicles.map((v) => {
+      const word = v.profit < 0 ? 'നഷ്ടം 🔻' : 'ലാഭം';
+      return `<b>${escapeHtml(v.vehicleNumber)}</b>\n${v.tripCount} ട്രിപ്പ് · ${money(Math.abs(v.profit))} ${word}`;
+    }))]));
   }
 
   return lines.join('\n');
@@ -537,22 +559,25 @@ function driverStatement(group, year, month) {
     const kind = t.tripType === 'contract'
       ? 'കരാർ'
       : `സവാരി${t.distance ? `, ${Math.round(t.distance)} കി.മീ` : ''}`;
-    return `• ${dayMonth(new Date(t.tripDate))} · ${escapeHtml(t.clientName || '—')} (${kind}) — ` +
-      `${money(t.driverSalary)}${t.driverSalaryPaid ? '' : ' <i>(ബാക്കി)</i>'}`;
+    return `<b>${dayMonth(new Date(t.tripDate))}</b> · ${escapeHtml(t.clientName || '—')}\n` +
+      `${kind} → ${money(t.driverSalary)}${t.driverSalaryPaid ? '' : ' <i>(ബാക്കി)</i>'}`;
   });
   if (group.trips.length > shown.length) {
-    lines.push(`• …കൂടാതെ ${group.trips.length - shown.length} ട്രിപ്പ്`);
+    lines.push(`…കൂടാതെ ${group.trips.length - shown.length} ട്രിപ്പ്`);
   }
 
   return [
     `🧾 <b>${escapeHtml(group.driverName)}</b> · ${monthYear(year, month)}-ലെ കണക്ക്`,
     '',
-    `ട്രിപ്പ്: ${group.trips.length}`,
-    `ആകെ ശമ്പളം: ${money(group.amount)}`,
-    `കൊടുത്തത്: ${money(paid)}`,
-    owed > 0 ? `<b>ബാക്കി: ${money(owed)}</b>` : 'ബാക്കി ഒന്നുമില്ല ✅',
+    quote([
+      `🚕 ട്രിപ്പ്: ${group.trips.length}`,
+      `💰 ആകെ ശമ്പളം: ${money(group.amount)}`,
+      `✅ കൊടുത്തത്: ${money(paid)}`,
+      owed > 0 ? `⏳ <b>ബാക്കി: ${money(owed)}</b>` : 'ബാക്കി ഒന്നുമില്ല ✅'
+    ]),
     '',
-    ...lines
+    '<b>ട്രിപ്പുകൾ</b>',
+    quote([items(lines)], { fold: lines.length > 2 })
   ].join('\n');
 }
 
@@ -576,8 +601,8 @@ function driverStatementShort(group, year, month) {
 }
 
 const statementsHeader = (year, month, count) =>
-  `🧾 <b>ഡ്രൈവർമാരുടെ ${monthYear(year, month)}-ലെ കണക്ക്</b> (${count} പേർ)\n` +
-  'ഓരോരുത്തരുടെയും താഴെയുള്ള ബട്ടൺ അമർത്തി WhatsApp-ൽ അയച്ചുകൊടുക്കാം.';
+  `🧾 <b>ഡ്രൈവർമാരുടെ ${monthYear(year, month)}-ലെ കണക്ക്</b> (${count} പേർ)\n\n` +
+  hint('ഓരോരുത്തരുടെയും താഴെയുള്ള ബട്ടൺ അമർത്തി WhatsApp-ൽ അയച്ചുകൊടുക്കാം.');
 
 /**
  * A stored phone number as WhatsApp wants it (country code, digits only),
@@ -628,9 +653,6 @@ function eveningMessage(dashboard, now) {
     return lines.join('\n');
   }
 
-  const expense = t.otherExpense > 0
-    ? `${money(t.totalExpense)} (ശമ്പളം ${money(t.driverSalary)}, മറ്റ് ${money(t.otherExpense)})`
-    : `${money(t.totalExpense)} (ഡ്രൈവർ ശമ്പളം)`;
   const month = dashboard.summary;
 
   const opener = t.profit > 0
@@ -646,13 +668,16 @@ function eveningMessage(dashboard, now) {
 
   return [
     `🌙 <b>ഇന്നത്തെ കണക്ക് (${day})</b>`,
-    '',
     `${opener}<b>${t.tripCount} ട്രിപ്പ്</b> ഓടി${tripKinds(t)}.`,
-    `വരുമാനം <b>${money(t.revenue)}</b>`,
-    `ചെലവ് ${expense}`,
-    `ഇന്ന് ${resultWords(t.profit)}`,
     '',
-    monthLine
+    quote([
+      `💰 വരുമാനം: <b>${money(t.revenue)}</b>`,
+      `🧑‍✈️ ഡ്രൈവർ ശമ്പളം: ${money(t.driverSalary)}`,
+      t.otherExpense > 0 ? `🧾 മറ്റ് ചെലവുകൾ: ${money(t.otherExpense)}` : null,
+      '',
+      `ഇന്ന് ${resultWords(t.profit)}`
+    ]),
+    `📅 ${monthLine}`
   ].join('\n');
 }
 
@@ -709,6 +734,9 @@ function chatName(from) {
 
 module.exports = {
   MONTHS,
+  quote,
+  items,
+  hint,
   BUTTONS,
   QUICK_KEYBOARD,
   MAX_TRIP_LINES,

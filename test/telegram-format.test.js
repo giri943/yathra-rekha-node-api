@@ -41,8 +41,12 @@ test('documents due: the whole picture, most urgent first', () => {
 
   const message = fmt.documentsMessage(due);
   assert.match(message, /^☀️ <b>സുപ്രഭാതം!<\/b>/, 'the morning message greets');
-  assert.match(message, /KL-07-AB-1234<\/b>-ന്റെ ടാക്സ് 2 ദിവസം മുമ്പ് തീർന്നു ⚠️ \(10\/11\/2026\)/);
-  assert.match(message, /-ന്റെ ഇൻഷുറൻസ് 5 ദിവസത്തിൽ തീരും \(17\/11\/2026\)/);
+  // Each document on two lines; red when expired, orange within the week,
+  // yellow later in the month.
+  assert.match(message, /🔴 <b>KL-07-AB-1234<\/b>-ന്റെ ടാക്സ്\n2 ദിവസം മുമ്പ് തീർന്നു ⚠️ \(10\/11\/2026\)/);
+  assert.match(message, /🟠 <b>KL-07-AB-1234<\/b>-ന്റെ ഇൻഷുറൻസ്\n5 ദിവസത്തിൽ തീരും \(17\/11\/2026\)/);
+  assert.match(message, /🟡 <b>KL-07-AB-1234<\/b>-ന്റെ പൊള്യൂഷൻ\n13 ദിവസത്തിൽ തീരും/);
+  assert.match(message, /<blockquote>🔴[\s\S]*13 ദിവസത്തിൽ തീരും \(25\/11\/2026\)<\/blockquote>/, 'all in one card');
   assert.match(message, /തീർന്നവ എത്രയും വേഗം പുതുക്കണേ/, 'an overdue document gets a nudge');
 
   // The button lists the same, any day.
@@ -137,14 +141,24 @@ test('salary message lists each trip it is for', () => {
   ]);
   const text = fmt.salaryMessage(group, today);
 
+  // Three trips: the list folds, so the paid button stays in view.
   assert.equal(text, [
     '💰 <b>Girish-ന് ₹1,500</b> കൊടുക്കാനുണ്ട്',
-    '3 ട്രിപ്പിന്റേത്, അതിൽ 2 എണ്ണം മുമ്പത്തെ ദിവസങ്ങളിലേത്:',
+    '<i>3 ട്രിപ്പിന്റേത്, അതിൽ 2 എണ്ണം മുമ്പത്തെ ദിവസങ്ങളിലേത്</i>',
     '',
-    '• 03/11 · ABC School (കരാർ) — <b>₹250</b>',
-    '• ഇന്നലെ · Ramesh (സവാരി, 45 കി.മീ) · KL-07-AB-1234 — <b>₹500</b>',
-    '• ഇന്ന് · ABC School (കരാർ) · KL-07-AB-1234 — <b>₹750</b>'
+    '<blockquote expandable><b>03/11</b> · ABC School',
+    'കരാർ → <b>₹250</b>',
+    '',
+    '<b>ഇന്നലെ</b> · Ramesh',
+    'സവാരി, 45 കി.മീ · KL-07-AB-1234 → <b>₹500</b>',
+    '',
+    '<b>ഇന്ന്</b> · ABC School',
+    'കരാർ · KL-07-AB-1234 → <b>₹750</b></blockquote>'
   ].join('\n'));
+
+  // One or two trips: shown open.
+  const [small] = fmt.groupByDriver([trip({ driverSalary: 750 })]);
+  assert.match(fmt.salaryMessage(small, today), /\n<blockquote><b>ഇന്ന്<\/b>/);
 });
 
 test('a long list keeps the newest trips and sums the rest', () => {
@@ -152,12 +166,14 @@ test('a long list keeps the newest trips and sums the rest', () => {
   const trips = [];
   for (let d = 1; d <= 25; d++) trips.push(trip({ tripDate: at(2026, 11, d, 0), driverSalary: 100 }));
   const [group] = fmt.groupByDriver(trips);
-  const lines = fmt.salaryMessage(group, today).split('\n');
+  const text = fmt.salaryMessage(group, today);
+  const lines = text.split('\n');
 
   assert.equal(lines[0], '💰 <b>Girish-ന് ₹2,500</b> കൊടുക്കാനുണ്ട്');
-  assert.equal(lines[3], '• …പഴയ 5 ട്രിപ്പ് കൂടി — <b>₹500</b>');
-  assert.equal(lines.length, 4 + fmt.MAX_TRIP_LINES);
-  assert.match(lines[lines.length - 1], /^• ഇന്ന് /);
+  assert.equal(lines[3], '<blockquote expandable>…പഴയ 5 ട്രിപ്പ് കൂടി → <b>₹500</b>');
+  assert.equal((text.match(/<b>(\d\d\/\d\d|ഇന്ന്|ഇന്നലെ)<\/b> · /g) || []).length, fmt.MAX_TRIP_LINES);
+  assert.match(lines[lines.length - 2], /^<b>ഇന്ന്<\/b> /, 'the newest last');
+  assert.ok(text.length < 4096, 'fits one Telegram message');
 });
 
 test('paid button, confirmation and the settled message', () => {
@@ -205,19 +221,24 @@ test('month message: figures, loss worded as loss, top clients and vehicles', ()
 
   const report = fmt.monthMessage(dashboard);
   assert.match(report, /^📊 <b>ഒക്ടോബർ 2026-ലെ കണക്ക് റെഡി!<\/b>/);
-  assert.match(report, /<b>42 ട്രിപ്പ്<\/b> ഓടി \(കരാർ 30, സവാരി 12\)/);
-  assert.match(report, /വരുമാനം <b>₹1,20,000<\/b>/);
-  assert.match(report, /ഡ്രൈവർ ശമ്പളം ₹30,000 · മറ്റ് ചെലവുകൾ ₹95,000/);
-  assert.match(report, /ആകെ <b>₹5,000 നഷ്ടം<\/b> 🔻/);
-  assert.match(report, /• ABC School: ₹60,000 \(20 ട്രിപ്പ്\)/);
-  assert.match(report, /• KL-07-AB-1234: 30 ട്രിപ്പ്, ₹20,000 ലാഭം/);
+  assert.match(report, /\n<i>42 ട്രിപ്പ് \(കരാർ 30, സവാരി 12\)<\/i>\n/, 'the trips, under the title');
+  // The money as one card: income, the two costs, then the result.
+  assert.ok(report.includes([
+    '<blockquote>💰 വരുമാനം: <b>₹1,20,000</b>',
+    '🧑‍✈️ ഡ്രൈവർ ശമ്പളം: ₹30,000',
+    '🧾 മറ്റ് ചെലവുകൾ: ₹95,000',
+    '',
+    'ആകെ <b>₹5,000 നഷ്ടം</b> 🔻</blockquote>'
+  ].join('\n')));
+  assert.ok(report.includes('🏆 <b>കൂടുതൽ ഓട്ടം തന്നവർ</b>\n<blockquote><b>ABC School</b>\n₹60,000 · 20 ട്രിപ്പ്</blockquote>'));
+  assert.ok(report.includes('🚗 <b>വാഹനങ്ങൾ</b>\n<blockquote><b>KL-07-AB-1234</b>\n30 ട്രിപ്പ് · ₹20,000 ലാഭം</blockquote>'));
   assert.doesNotMatch(report, /ഇന്ന് ഇതുവരെ/);
   assert.doesNotMatch(report, /ഇനിയും കൊടുക്കാനുണ്ട്/);
 
   const soFar = fmt.monthMessage(dashboard, { soFar: true });
   assert.match(soFar, /^📊 <b>ഈ മാസം ഇതുവരെ<\/b> \(ഒക്ടോബർ 2026\)/);
-  assert.match(soFar, /ഇന്ന് ഇതുവരെ 2 ട്രിപ്പ്, ₹3,000\./);
-  assert.match(soFar, /ശമ്പളം ഇനിയും കൊടുക്കാനുണ്ട്: ₹1,500 \(2 ട്രിപ്പ്\)/);
+  assert.match(soFar, /☀️ ഇന്ന് ഇതുവരെ: 2 ട്രിപ്പ്, ₹3,000/);
+  assert.match(soFar, /ശമ്പളം ഇനിയും കൊടുക്കാനുണ്ട്: <b>₹1,500<\/b> \(2 ട്രിപ്പ്\)/);
 });
 
 test('chat name from Telegram', () => {
@@ -250,16 +271,18 @@ test('the morning message: documents, then contracts; either alone', () => {
   const contract = { name: 'ABC School', endDate: at(2026, 11, 19), daysLeft: 7 };
 
   const both = fmt.documentsMessage([doc], { contracts: [contract] });
-  assert.ok(both.startsWith('☀️ <b>സുപ്രഭാതം!</b> ഇന്ന് ശ്രദ്ധിക്കേണ്ട കാര്യങ്ങൾ:\n\n🚗 <b>വാഹന രേഖകൾ</b>'));
+  assert.ok(both.startsWith(
+    '☀️ <b>സുപ്രഭാതം!</b>\n<i>ഇന്ന് ശ്രദ്ധിക്കേണ്ട കാര്യങ്ങൾ</i>\n\n🚗 <b>വാഹന രേഖകൾ</b>\n<blockquote>'
+  ));
   assert.ok(both.indexOf('🚗') < both.indexOf('📄'), 'documents first');
   assert.ok(both.includes(
-    '\n\n📄 <b>തീരാറായ കരാറുകൾ</b>\n\n• <b>ABC School</b> 7 ദിവസത്തിൽ തീരും (19/11/2026)'
+    '\n\n📄 <b>തീരാറായ കരാറുകൾ</b>\n<blockquote><b>ABC School</b>\n7 ദിവസത്തിൽ തീരും (19/11/2026)</blockquote>'
   ));
   assert.doesNotMatch(both, /എത്രയും വേഗം/, 'nothing overdue, no nudge');
 
   const onlyContract = fmt.documentsMessage([], { contracts: [{ ...contract, daysLeft: 1 }] });
-  assert.match(onlyContract, /^☀️ .*\n\n📄 /);
-  assert.ok(onlyContract.includes('ABC School</b> നാളെ തീരും'));
+  assert.match(onlyContract, /^☀️ .*\n.*\n\n📄 /);
+  assert.ok(onlyContract.includes('ABC School</b>\nനാളെ തീരും'));
   assert.doesNotMatch(onlyContract, /🚗/);
   assert.match(fmt.documentsMessage([], { contracts: [{ ...contract, daysLeft: 0 }] }), /ഇന്ന് തീരും/);
 });
@@ -274,13 +297,15 @@ test('evening: the day in figures, or a nudge when nothing was entered', () => {
   }), now);
   const lines = busy.split('\n');
   assert.equal(lines[0], '🌙 <b>ഇന്നത്തെ കണക്ക് (12/11)</b>');
-  assert.match(lines[2], /^(നല്ല ദിവസമായിരുന്നു!|ഇന്ന് നന്നായി ഓടി!|കൊള്ളാം, നല്ലൊരു ദിവസം!) <b>3 ട്രിപ്പ്<\/b> ഓടി \(കരാർ 2, സവാരി 1\)\.$/);
-  assert.deepEqual(lines.slice(3), [
-    'വരുമാനം <b>₹6,200</b>',
-    'ചെലവ് ₹800 (ശമ്പളം ₹600, മറ്റ് ₹200)',
-    'ഇന്ന് <b>₹5,400 ലാഭം</b> 👍',
+  assert.match(lines[1], /^(നല്ല ദിവസമായിരുന്നു!|ഇന്ന് നന്നായി ഓടി!|കൊള്ളാം, നല്ലൊരു ദിവസം!) <b>3 ട്രിപ്പ്<\/b> ഓടി \(കരാർ 2, സവാരി 1\)\.$/);
+  assert.deepEqual(lines.slice(2), [
     '',
-    'ഈ മാസം ഇതുവരെ ₹50,000 ലാഭം.'
+    '<blockquote>💰 വരുമാനം: <b>₹6,200</b>',
+    '🧑‍✈️ ഡ്രൈവർ ശമ്പളം: ₹600',
+    '🧾 മറ്റ് ചെലവുകൾ: ₹200',
+    '',
+    'ഇന്ന് <b>₹5,400 ലാഭം</b> 👍</blockquote>',
+    '📅 ഈ മാസം ഇതുവരെ ₹50,000 ലാഭം.'
   ]);
   // The same words all day (a repeat later that night reads the same).
   const busyToday = {
@@ -293,7 +318,8 @@ test('evening: the day in figures, or a nudge when nothing was entered', () => {
     tripCount: 1, contractTripCount: 1, savariTripCount: 0, revenue: 1000,
     driverSalary: 750, otherExpense: 0, totalExpense: 750, profit: 250
   }, -3000), now);
-  assert.ok(salaryOnly.includes('ചെലവ് ₹750 (ഡ്രൈവർ ശമ്പളം)'));
+  assert.ok(salaryOnly.includes('🧑‍✈️ ഡ്രൈവർ ശമ്പളം: ₹750'));
+  assert.ok(!salaryOnly.includes('മറ്റ് ചെലവുകൾ'), 'no "other costs ₹0" line');
   assert.match(salaryOnly, /ഈ മാസം ഇതുവരെ <b>₹3,000 നഷ്ടം<\/b> 🔻$/);
 
   // A loss today in a good month is put in proportion.
@@ -391,14 +417,20 @@ test('driver statement: totals, paid and owed, each trip', () => {
   assert.equal(fmt.driverStatement(group, 2026, 10), [
     '🧾 <b>Girish</b> · ഒക്ടോബർ 2026-ലെ കണക്ക്',
     '',
-    'ട്രിപ്പ്: 3',
-    'ആകെ ശമ്പളം: ₹2,000',
-    'കൊടുത്തത്: ₹1,500',
-    '<b>ബാക്കി: ₹500</b>',
+    '<blockquote>🚕 ട്രിപ്പ്: 3',
+    '💰 ആകെ ശമ്പളം: ₹2,000',
+    '✅ കൊടുത്തത്: ₹1,500',
+    '⏳ <b>ബാക്കി: ₹500</b></blockquote>',
     '',
-    '• 02/10 · ABC School (കരാർ) — ₹750',
-    '• 05/10 · ABC School (കരാർ) — ₹750',
-    '• 30/10 · Ramesh (സവാരി, 40 കി.മീ) — ₹500 <i>(ബാക്കി)</i>'
+    '<b>ട്രിപ്പുകൾ</b>',
+    '<blockquote expandable><b>02/10</b> · ABC School',
+    'കരാർ → ₹750',
+    '',
+    '<b>05/10</b> · ABC School',
+    'കരാർ → ₹750',
+    '',
+    '<b>30/10</b> · Ramesh',
+    'സവാരി, 40 കി.മീ → ₹500 <i>(ബാക്കി)</i></blockquote>'
   ].join('\n'));
 
   assert.equal(fmt.driverStatementShort(group, 2026, 10),
@@ -411,7 +443,7 @@ test('driver statement: totals, paid and owed, each trip', () => {
   const many = [];
   for (let i = 0; i < 45; i++) many.push(trip({ driverSalary: 100 }));
   const long = fmt.driverStatement(fmt.groupByDriver(many)[0], 2026, 11);
-  assert.ok(long.endsWith('• …കൂടാതെ 5 ട്രിപ്പ്'));
+  assert.ok(long.endsWith('…കൂടാതെ 5 ട്രിപ്പ്</blockquote>'));
   assert.ok(long.length < 4096, 'fits one Telegram message');
 });
 
