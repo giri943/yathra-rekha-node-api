@@ -305,8 +305,12 @@ const documentLabel = (field) => DOCUMENTS[field] || '';
 /** Longest a renewal may run: anything past this is a typo in the year. */
 const MAX_RENEWAL_YEARS = 15;
 
-/** A "പുതുക്കി" button per document in the morning message (at most 20). */
-function renewKeyboard(due) {
+/**
+ * A "പുതുക്കി" button per document in the morning message (at most 20).
+ * [rcLookup]: RC lookup is set up, so each vehicle also gets a button to
+ * fetch its dates from VAHAN.
+ */
+function renewKeyboard(due, { rcLookup = false } = {}) {
   const rows = due
     .filter((d) => d.vehicleId && CODE_FOR_FIELD[d.field])
     .slice(0, 20)
@@ -314,6 +318,13 @@ function renewKeyboard(due) {
       text: `🔄 ${d.vehicleNumber} ${d.label} പുതുക്കി`,
       callback_data: `ren:${CODE_FOR_FIELD[d.field]}:${d.vehicleId}`
     }]);
+  if (rcLookup) {
+    const vehicles = new Map();
+    for (const d of due) if (d.vehicleId && !vehicles.has(d.vehicleId)) vehicles.set(d.vehicleId, d.vehicleNumber);
+    for (const [id, number] of [...vehicles].slice(0, 10)) {
+      rows.push([{ text: `🔎 ${number}: RC-ൽ നിന്ന് തീയതികൾ എടുക്കുക`, callback_data: `rc:${id}` }]);
+    }
+  }
   return rows.length > 0 ? { inline_keyboard: rows } : null;
 }
 

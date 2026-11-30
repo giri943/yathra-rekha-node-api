@@ -4,9 +4,11 @@
 // Buttons (callback_data, ≤ 64 bytes):
 //   v:<yyyymm>                   all vehicles, that month
 //   vv:<vehicle>:<yyyymm>        one vehicle, that month
+//   rc:<vehicle>                 fetch its dates from the RC: asks first
+//   rcy:<vehicle> / rcn          yes, fetch / no
 
 const {
-  escapeHtml, money, MONTHS, monthYear, quote, items, hint
+  escapeHtml, money, MONTHS, monthYear, quote, items, hint, date
 } = require('./format');
 
 const ID = /^[a-f0-9]{24}$/;
@@ -86,8 +88,11 @@ function vehiclesText(report) {
   };
 }
 
-/** One vehicle's month: money in, each cost, profit and fuel. */
-function vehicleText(report, v) {
+/**
+ * One vehicle's month: money in, each cost, profit and fuel. [rcLookup]: RC
+ * lookup is set up, so the card offers to fetch the vehicle's dates.
+ */
+function vehicleText(report, v, { rcLookup = false } = {}) {
   const c = v.costs;
   const costLines = [
     v.driverSalary ? `🧑‍✈️ ഡ്രൈവർക്ക്: ${money(v.driverSalary)}` : null,
@@ -131,10 +136,60 @@ function vehicleText(report, v) {
     keyboard: {
       inline_keyboard: [
         ...(nav.length ? [nav] : []),
+        ...(rcLookup && v.vehicleNumber ? [[button('🔎 RC-ൽ നിന്ന് തീയതികൾ എടുക്കുക', `rc:${v.vehicleId}`)]] : []),
         [button('⬅️ എല്ലാ വാഹനങ്ങളും', `v:${ym(report.year, report.month)}`)]
       ]
     }
   };
+}
+
+// ---------------------------------------------------------- RC lookup
+
+const DATE_LABELS = {
+  insuranceExpiry: 'ഇൻഷുറൻസ്', taxDate: 'ടാക്സ്', testDate: 'ടെസ്റ്റ്', pollutionDate: 'പൊള്യൂഷൻ'
+};
+
+/** Asked before a paid lookup. */
+const rcConfirm = (vehicle) => ({
+  text: [
+    `🔎 <b>${escapeHtml(vehicle.vehicleNumber)}</b>: RC-ൽ (VAHAN) നിന്ന് തീയതികൾ എടുക്കട്ടെ?`,
+    hint('ഓരോ തവണ നോക്കുമ്പോഴും ഏകദേശം ₹4 ചെലവാകും. പുതിയ തീയതികൾ മാത്രം മാറ്റും.')
+  ].join('\n'),
+  keyboard: {
+    inline_keyboard: [[button('✅ എടുക്കൂ', `rcy:${vehicle._id}`), button('വേണ്ട', 'rcn')]]
+  }
+});
+
+/**
+ * What the lookup changed. [result] from rcLookup.refreshVehicle: changes,
+ * same, older, missing, applied, sandbox, vehicle.
+ */
+function rcResultText(vehicleNumber, result) {
+  const saved = result.vehicle || {};
+  const lines = [];
+  for (const c of result.changes) {
+    lines.push(`✅ ${DATE_LABELS[c.field]}: ${c.from ? `${date(c.from)} → ` : ''}<b>${date(c.to)}</b>`);
+  }
+  for (const field of result.same) {
+    lines.push(`➖ ${DATE_LABELS[field]}: മാറ്റമില്ല (${date(new Date(saved[field]))})`);
+  }
+  for (const o of result.older) {
+    lines.push(`⏳ ${DATE_LABELS[o.field]}: VAHAN-ൽ ഇപ്പോഴും ${date(o.fetched)}. ഇവിടെയുള്ള ${date(o.saved)} തന്നെ നിലനിർത്തി.`);
+  }
+  for (const field of result.missing) {
+    lines.push(`❔ ${DATE_LABELS[field]}: RC-ൽ ഇല്ല`);
+  }
+  const out = [
+    `🔎 <b>${escapeHtml(vehicleNumber)}</b> · RC വിവരം`,
+    quote(lines),
+    result.sandbox
+      ? '⚠️ <b>ടെസ്റ്റ് കീ:</b> ഇത് സാമ്പിൾ ഡാറ്റയാണ്, യഥാർത്ഥമല്ല. ഒന്നും സേവ് ചെയ്തിട്ടില്ല.'
+      : result.applied
+        ? hint(`${result.changes.length} തീയതി പുതുക്കി സേവ് ചെയ്തു.`)
+        : hint('പുതിയതായി ഒന്നുമില്ല. ഒന്നും മാറ്റിയിട്ടില്ല.')
+  ];
+  if (result.older.length) out.push(hint('⏳ = പുതുക്കിയത് VAHAN-ൽ എത്തിയിട്ടില്ല. കുറച്ച് ദിവസം കഴിഞ്ഞ് വീണ്ടും നോക്കാം.'));
+  return out.join('\n');
 }
 
 // ---------------------------------------------------------------- parsing
@@ -155,6 +210,10 @@ function parseCallback(data) {
     const m = parseMonth(parts[1]);
     return m && { kind: 'vehicles', ...m };
   }
+  if ((head === 'rc' || head === 'rcy') && parts.length === 2 && ID.test(parts[1])) {
+    return { kind: head === 'rc' ? 'rcAsk' : 'rcYes', vehicleId: parts[1] };
+  }
+  if (head === 'rcn' && parts.length === 1) return { kind: 'rcNo' };
   if (head === 'vv' && parts.length === 3 && ID.test(parts[1])) {
     const m = parseMonth(parts[2]);
     return m && { kind: 'vehicle', vehicleId: parts[1], ...m };
@@ -165,5 +224,7 @@ function parseCallback(data) {
 module.exports = {
   vehiclesText,
   vehicleText,
+  rcConfirm,
+  rcResultText,
   parseCallback
 };
