@@ -151,14 +151,6 @@ function dueJobs(now, settings) {
   if (settings.evening !== false && minutes >= EVENING_MINUTES && sent.evening !== today) {
     jobs.push({ job: 'evening', key: today });
   }
-  // Sunday, after the day's own message.
-  if (settings.weekly !== false && now.getDay() === 0 && minutes >= EVENING_MINUTES && sent.weekly !== today) {
-    jobs.push({ job: 'weekly', key: today });
-  }
-  // Checked every morning; says something only when a vehicle comes near.
-  if (settings.service !== false && now.getHours() >= 9 && sent.service !== today) {
-    jobs.push({ job: 'service', key: today });
-  }
   return jobs;
 }
 
@@ -740,9 +732,7 @@ function welcomeText(name) {
     '• രാവിലെ 9-ന്: തീരാറായ വാഹന രേഖകളും കരാറുകളും',
     '• വൈകിട്ട് 7-ന്: ഡ്രൈവർമാർക്ക് കൊടുക്കാനുള്ള ശമ്പളം, ട്രിപ്പ് വിവരങ്ങളോടെ',
     '• രാത്രി 8:30-ന്: ഇന്നത്തെ കണക്ക്',
-    '• ഞായറാഴ്ച രാത്രി: ആഴ്ചയുടെ കണക്ക്',
     '• മാസം 1-ന്: കഴിഞ്ഞ മാസത്തെ റിപ്പോർട്ട്, വാഹനം തിരിച്ചുള്ള ലാഭം, കരാർ ബില്ലുകൾ',
-    '• വാഹനത്തിന്റെ സർവീസ് അടുക്കുമ്പോൾ',
     '',
     'ട്രിപ്പും ചെലവും ഇവിടെ നിന്നുതന്നെ ചേർക്കാം, ബില്ലും ഡ്രൈവറുടെ കണക്കും ചോദിക്കാം.',
     'ട്രിപ്പും ചെലവും ചേർക്കാനും ഈ മാസത്തെ കണക്കിനും താഴെയുള്ള ബട്ടണുകൾ.',
