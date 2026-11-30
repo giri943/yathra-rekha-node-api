@@ -882,6 +882,100 @@ async function bill(link, query, { contractId, year, month, lang }) {
   return null;
 }
 
+// ---------------------------------------------------- the month's expenses
+
+const monthRange = (year, month) => ({
+  start: new Date(year, month - 1, 1, 0, 0, 0, 0),
+  end: new Date(year, month, 0, 23, 59, 59, 999)
+});
+
+async function expenseMonth(userId, year, month) {
+  const now = today();
+  const { start, end } = monthRange(year, month);
+  const prev = new Date(year, month - 2, 1);
+  const before = monthRange(prev.getFullYear(), prev.getMonth() + 1);
+  const inMonth = { userId, expenseDate: { $gte: start, $lte: end } };
+
+  const [byCategory, byVehicle, salary, previous] = await Promise.all([
+    Expense.aggregate([
+      { $match: inMonth },
+      {
+        $group: {
+          _id: '$category',
+          amount: { $sum: '$amount' },
+          count: { $sum: 1 },
+          litres: { $sum: { $ifNull: ['$quantity', 0] } },
+          // Only bills with litres give a price per litre.
+          litreAmount: { $sum: { $cond: [{ $gt: ['$quantity', 0] }, '$amount', 0] } }
+        }
+      },
+      { $sort: { amount: -1 } }
+    ]),
+    Expense.aggregate([
+      { $match: inMonth },
+      { $group: { _id: '$vehicleId', amount: { $sum: '$amount' } } },
+      { $sort: { amount: -1 } }
+    ]),
+    Trip.aggregate([
+      { $match: { userId, tripDate: { $gte: start, $lte: end } } },
+      { $group: { _id: null, amount: { $sum: '$driverSalary' } } }
+    ]),
+    Expense.aggregate([
+      { $match: { userId, expenseDate: { $gte: before.start, $lte: before.end } } },
+      { $group: { _id: null, amount: { $sum: '$amount' } } }
+    ])
+  ]);
+
+  const vehicleIds = byVehicle.map((v) => v._id).filter(Boolean);
+  const vehicles = await Vehicle.find({ _id: { $in: vehicleIds }, userId })
+    .select('vehicleNumber')
+    .setOptions({ excludeClassification: true })
+    .lean();
+  const numbers = new Map(vehicles.map((v) => [String(v._id), v.vehicleNumber]));
+
+  return {
+    year,
+    month,
+    isCurrent: year === now.getFullYear() && month === now.getMonth() + 1,
+    total: byCategory.reduce((sum, c) => sum + c.amount, 0),
+    count: byCategory.reduce((sum, c) => sum + c.count, 0),
+    categories: byCategory.map((c) => ({
+      category: c._id, amount: c.amount, count: c.count, litres: c.litres, litreAmount: c.litreAmount
+    })),
+    vehicles: byVehicle.map((v) => ({
+      // A deleted vehicle's costs still count; shown without a number.
+      vehicleNumber: v._id ? numbers.get(String(v._id)) || 'നീക്കം ചെയ്ത വാഹനം' : null,
+      amount: v.amount
+    })),
+    driverSalary: salary[0]?.amount || 0,
+    previousTotal: previous[0]?.amount || 0
+  };
+}
+
+function expenseMonthMessage(summary) {
+  return ef.expenseMonthText(summary, {
+    canGoBack: new Date(summary.year, summary.month - 2, 1) >= new Date(2020, 0, 1)
+  });
+}
+
+/** From the menu: this month so far. */
+async function sendExpenseMonth(link, chatId) {
+  const now = today();
+  const { text, keyboard } = expenseMonthMessage(
+    await expenseMonth(link.userId, now.getFullYear(), now.getMonth() + 1)
+  );
+  return safeSend(chatId, text, { reply_markup: keyboard });
+}
+
+/** ◀️ ▶️: another month, in the same message. Never past this month. */
+async function showExpenseMonth(link, query, { year, month }) {
+  const now = today();
+  if (year * 12 + month > now.getFullYear() * 12 + now.getMonth() + 1) return null;
+  const { text, keyboard } = expenseMonthMessage(await expenseMonth(link.userId, year, month));
+  await safeEdit(query.message.chat.id, query.message.message_id, text, { reply_markup: keyboard });
+  return null;
+}
+
 // ------------------------------------------------------------------ driver
 
 async function sendDriverPicker(link, chatId) {
@@ -958,6 +1052,7 @@ async function handleButton(link, query, parsed) {
     case 'deleteNo': return declineDelete(query);
     case 'bill': return bill(link, query, parsed);
     case 'driver': return driver(link, query, parsed);
+    case 'expenses': return showExpenseMonth(link, query, parsed);
     default: return null;
   }
 }
@@ -979,5 +1074,8 @@ module.exports = {
   sendRecent,
   sendBillContracts,
   sendDriverPicker,
-  sendMenu
+  sendExpenseMonth,
+  sendMenu,
+  // For tests.
+  expenseMonth
 };

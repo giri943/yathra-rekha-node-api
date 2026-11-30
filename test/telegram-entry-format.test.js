@@ -49,6 +49,10 @@ test('button data: ours is read, anything else refused', () => {
   assert.deepEqual(ef.parseCallback('r:e:2'), { kind: 'recent', what: 'e', page: 2 });
   assert.deepEqual(ef.parseCallback(`b:${id}:202611:en`), { kind: 'bill', contractId: id, year: 2026, month: 11, lang: 'en' });
   assert.deepEqual(ef.parseCallback(`d:${id}:p`), { kind: 'driver', driverId: id, action: 'p' });
+  assert.deepEqual(ef.parseCallback('x:202611'), { kind: 'expenses', year: 2026, month: 11 });
+  assert.deepEqual(ef.parseCallback('m:expenses'), { kind: 'menu', item: 'expenses' });
+  assert.equal(ef.parseCallback('x:202613'), null);
+  assert.equal(ef.parseCallback('x:201912'), null);
 
   for (const bad of [
     'm:everything', `o:x:${id}`, 'o:t:not-an-id', `o:t:${id}:extra`, `b:${id}:202613`,

@@ -153,7 +153,10 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     assert.match(sent()[0].text, /നമസ്കാരം Owner/);
     assert.ok(sent()[0].extra.reply_markup.keyboard.flat().some((b) => b.text === '➕ ട്രിപ്പ്'));
     const menu = sent()[1].extra.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
-    assert.deepEqual(menu, ['m:trip', 'm:expense', 'm:recent', 'm:search', 'm:bill', 'm:driver', 'm:month', 'm:salary', 'm:documents']);
+    assert.deepEqual(menu, [
+      'm:trip', 'm:expense', 'm:recent', 'm:search', 'm:bill', 'm:driver',
+      'm:month', 'm:expenses', 'm:salary', 'm:documents'
+    ]);
   });
 
   let savedTripId;
@@ -569,6 +572,60 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     assert.equal(flow.data.endKm, 340);
     assert.equal(flow.step, 'clientName');
     await say('വേണ്ട');
+  });
+
+  await t.test('the month\'s expenses: by category, by vehicle, driver pay, last month; ◀️ ▶️', async () => {
+    // Its own account, so every figure is exact.
+    const EXP = 555;
+    const owner = await User.create({ name: 'Exp', email: 'exp@example.com', phone: '7777777777', password: 'secret1' });
+    const id = String(owner._id);
+    await TelegramLink.create({ userId: id, chatId: EXP, name: 'Exp' });
+    const car = await Vehicle.create({
+      vehicleNumber: 'KL 03 Q 5708', model: 'Innova', manufacturer: 'Toyota',
+      classificationId: type._id, userId: id, ...docs
+    });
+    const now = startOfBusinessToday();
+    const thisMonth = (d) => new Date(now.getFullYear(), now.getMonth(), d);
+    const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 10);
+    await Expense.create([
+      { category: 'fuel', amount: 2000, quantity: 20, vehicleId: car._id, expenseDate: thisMonth(1), userId: id },
+      { category: 'fuel', amount: 1000, vehicleId: car._id, expenseDate: thisMonth(1), userId: id }, // no litres
+      { category: 'maintenance', amount: 4500, vehicleId: car._id, expenseDate: thisMonth(1), userId: id },
+      { category: 'other', amount: 300, expenseDate: thisMonth(1), userId: id },
+      { category: 'tax', amount: 9999, vehicleId: car._id, expenseDate: lastMonth, userId: id }
+    ]);
+    await Trip.create({
+      tripType: 'savari', vehicleId: car._id, clientName: 'X', driverName: 'D', driverSalary: 700,
+      tripRate: 2800, ownerTakeHome: 2100, startKm: 1, endKm: 2, distance: 1, tripDate: thisMonth(1), userId: id
+    });
+
+    outbox = [];
+    await say('hi', EXP);
+    await tap('🧾 ചെലവുകൾ', EXP);
+    const message = lastSent();
+    const text = message.text;
+    assert.match(text, /\(ഇതുവരെ\)/);
+    assert.match(text, /ആകെ <b>₹7,800<\/b> \(4 ചെലവ്\)/);
+    assert.match(text, /⛽ ഇന്ധനം: ₹3,000 · 20 ലിറ്റർ, ലിറ്ററിന് ₹100/, 'price per litre from the bills with litres only');
+    assert.match(text, /🔧 അറ്റകുറ്റപ്പണി: ₹4,500/);
+    assert.ok(text.indexOf('അറ്റകുറ്റപ്പണി') < text.indexOf('ഇന്ധനം'), 'largest first');
+    assert.match(text, /🚗 KL 03 Q 5708: ₹7,500/);
+    assert.match(text, /🏢 ഒരു വാഹനത്തിനുമല്ല: ₹300/);
+    assert.match(text, /ഡ്രൈവർ ശമ്പളം: ₹700/);
+    assert.match(text, /-ലെ ചെലവ്: ₹9,999/);
+    assert.ok(!message.extra.reply_markup.inline_keyboard.flat().some((b) => b.text.includes('▶️')), 'no month after this one');
+
+    await tap('◀️', EXP);
+    const before = shownText(message.message_id);
+    assert.match(before, /ആകെ <b>₹9,999<\/b> \(1 ചെലവ്\)/, 'the same message shows last month');
+    assert.ok(!before.includes('ഇതുവരെ'));
+    await tap('▶️', EXP);
+    assert.match(shownText(message.message_id), /₹7,800/);
+
+    // Someone else's chat sees only their own (here: nothing this month).
+    outbox = [];
+    await pressData(message.message_id, `x:${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`, OTHER);
+    assert.match(sent('edit').at(-1).text, /ചെലവുകൾ ഒന്നും ചേർത്തിട്ടില്ല/);
   });
 
   await t.test('an entry left for over an hour is forgotten', async () => {
