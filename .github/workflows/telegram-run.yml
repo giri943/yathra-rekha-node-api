@@ -1,0 +1,66 @@
+# Wakes the Render server and asks it to send any Telegram messages that are
+# due (9 AM documents, 7 PM salary, 8:30 PM summary, 1st-of-month report).
+#
+# Why GitHub: Render's free plan refuses to wake a sleeping server for
+# requests from cron-job.org (503 "hibernate-wake-error"), but it does wake
+# for ordinary requests like these. cron-job.org keeps the exact timing and
+# starts this workflow through GitHub's API ("workflow_dispatch"); the
+# schedule below is only a late backup in case that call is missed.
+#
+# Safe to run any number of times: the server sends each message once a day.
+#
+# Needs the repository secret CRON_SECRET (same value as on Render).
+
+name: Telegram run
+
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: 'Who started it (shown in the run list)'
+        required: false
+        default: 'manual'
+  schedule:
+    # Backups, 15 minutes after each cron-job.org time. GitHub runs these in
+    # UTC and may start them several minutes late. 9:15, 19:15, 20:45 IST.
+    - cron: '45 3 * * *'
+    - cron: '45 13 * * *'
+    - cron: '15 15 * * *'
+
+run-name: Telegram run (${{ github.event_name == 'schedule' && 'backup schedule' || inputs.reason }})
+
+# One at a time; a second start waits for the first instead of doubling up.
+concurrency:
+  group: telegram-run
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Wake the server and run due Telegram jobs
+        env:
+          CRON_KEY: ${{ secrets.CRON_SECRET }}
+          RUN_URL: ${{ vars.BACKEND_URL || 'https://yaathra-rekha-app.onrender.com' }}/api/telegram/run
+        run: |
+          if [ -z "$CRON_KEY" ]; then
+            echo "::error::Repository secret CRON_SECRET is not set"
+            exit 1
+          fi
+          # A sleeping server takes ~20-60 s to wake; Render holds the request
+          # meanwhile, so each attempt waits up to 2 minutes.
+          for attempt in 1 2 3 4 5; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 120 \
+              -H "x-cron-key: $CRON_KEY" "$RUN_URL" || true)
+            echo "Attempt $attempt: HTTP $code"
+            case "$code" in
+              202) echo "Server accepted; due messages are being sent."; exit 0 ;;
+              401) echo "::error::Server rejected the key: CRON_SECRET here differs from Render's"; exit 1 ;;
+            esac
+            sleep 20
+          done
+          echo "::error::Server did not accept the run after 5 attempts"
+          exit 1
