@@ -162,12 +162,58 @@ const noContractsPrompt = (nonce) => prompt(nonce, NO_CONTRACTS,
 
 const vehicleLabel = (v) => `${v.vehicleNumber}${v.model ? ` · ${v.model}` : ''}`;
 
-const vehiclePrompt = (nonce, vehicles, { allowNone = false } = {}) => prompt(nonce,
-  allowNone ? '🚗 ഏത് വാഹനത്തിന്റെ ചെലവാണ്?' : '🚗 ഏത് വാഹനം ആണ് ഓടിയത്?',
+/**
+ * Which vehicle. [forExpense]: an expense, not a trip. [allowNone]: may be
+ * the business's (tools, an accountant), not a vehicle's. [allowShare]:
+ * fuel bought in a can for several vehicles.
+ */
+const vehiclePrompt = (nonce, vehicles, { forExpense = false, allowNone = false, allowShare = false } = {}) => prompt(nonce,
+  forExpense ? '🚗 ഏത് വാഹനത്തിന്റെ ചെലവാണ്?' : '🚗 ഏത് വാഹനം ആണ് ഓടിയത്?',
   [
     ...vehicles.map((v) => [button(vehicleLabel(v), flowData(nonce, 'veh', String(v._id)))]),
+    ...(allowShare && vehicles.length > 1
+      ? [[button('🛢️ പല വാഹനങ്ങൾക്ക് (കാനിൽ)', flowData(nonce, 'veh', 'share'))]]
+      : []),
     ...(allowNone ? [[button('🏢 ഒരു വാഹനത്തിനുമല്ല', flowData(nonce, 'veh', 'none'))]] : [])
   ]);
+
+/** Ticking the vehicles a can of fuel was shared between. */
+const sharePrompt = (nonce, vehicles, selected) => prompt(nonce,
+  [
+    '🛢️ <b>കാനിലെ ഇന്ധനം ഏതൊക്കെ വാഹനങ്ങൾക്ക്?</b>',
+    'ഒഴിച്ച വാഹനങ്ങൾ എല്ലാം തിരഞ്ഞെടുക്കൂ. തുക തുല്യമായി വീതിക്കും.'
+  ].join('\n'),
+  [
+    ...vehicles.map((v) => [button(
+      `${selected.includes(String(v._id)) ? '☑️' : '⬜'} ${vehicleLabel(v)}`,
+      flowData(nonce, 'tog', String(v._id))
+    )]),
+    [button(
+      selected.length >= 2 ? `✅ ഈ ${selected.length} വാഹനങ്ങൾക്ക്` : '✅ തുടരുക (2 എങ്കിലും വേണം)',
+      flowData(nonce, 'done')
+    )]
+  ]);
+
+/**
+ * [amount] (and [litres]) in [count] equal shares that add up exactly: whole
+ * rupees when the amount is whole (₹4,000 → 1,334 + 1,333 + 1,333), else
+ * paise; litres to 0.01. The first vehicles take the odd rupee.
+ */
+function splitShares(amount, litres, count) {
+  const split = (total, unit) => {
+    const units = Math.round(total / unit);
+    const base = Math.floor(units / count);
+    const extra = units - base * count;
+    return Array.from({ length: count }, (_, i) => Math.round((base + (i < extra ? 1 : 0)) * unit * 100) / 100);
+  };
+  const amounts = split(amount, Number.isInteger(amount) ? 1 : 0.01);
+  const quantities = litres ? split(litres, 0.01) : Array(count).fill(null);
+  return amounts.map((a, i) => ({ amount: a, litres: quantities[i] }));
+}
+
+/** The note every share of a can carries. */
+const shareNote = (amount, count) =>
+  `🛢️ കാനിൽ വാങ്ങിയ ഇന്ധനം: ആകെ ${money(amount)}, ${count} വാഹനങ്ങൾക്ക് തുല്യമായി`;
 
 const NO_VEHICLES = 'ആപ്പിൽ വാഹനങ്ങൾ ഒന്നും ചേർത്തിട്ടില്ല. ആദ്യം ആപ്പിൽ വാഹനം ചേർത്തോളൂ 🙏';
 
@@ -320,26 +366,44 @@ function tripSummary(nonce, draft, view, today) {
   return { text: lines.join('\n'), keyboard };
 }
 
+/**
+ * The expense before it is saved. [view.shares]: for a shared can, each
+ * vehicle's number and share; else [view.vehicleNumber].
+ */
 function expenseSummary(nonce, draft, view, today) {
+  const shared = Array.isArray(view.shares) && view.shares.length > 0;
   const lines = [
     '🧾 <b>ചെലവ് ഒന്ന് നോക്കൂ</b>',
     hint(dayWords(view.date, today)),
     '',
     quote([
       `${CATEGORY_ICONS[draft.category]} ${CATEGORIES[draft.category]}: <b>${money(draft.amount)}</b>`,
-      `🚗 ${view.vehicleNumber ? escapeHtml(view.vehicleNumber) : 'ഒരു വാഹനത്തിനുമല്ല'}`,
+      shared ? null : `🚗 ${view.vehicleNumber ? escapeHtml(view.vehicleNumber) : 'ഒരു വാഹനത്തിനുമല്ല'}`,
       draft.quantity ? `⛽ ${km(draft.quantity)} ലിറ്റർ (ലിറ്ററിന് ${money(draft.amount / draft.quantity)})` : null,
-      draft.odometer ? `🔢 മീറ്റർ: ${km(draft.odometer)} കി.മീ` : null,
+      // A shared can's odometer means nothing for any one vehicle.
+      draft.odometer && !shared ? `🔢 മീറ്റർ: ${km(draft.odometer)} കി.മീ` : null,
       draft.notes ? `📝 ${escapeHtml(draft.notes)}` : null
-    ]),
-    hint('എല്ലാം ശരിയാണെങ്കിൽ "സേവ് ചെയ്യുക" അമർത്തൂ.')
+    ])
   ];
+  if (shared) {
+    lines.push(
+      `🛢️ <b>${view.shares.length} വാഹനങ്ങൾക്ക് തുല്യമായി</b>`,
+      quote(view.shares.map((s) =>
+        `${escapeHtml(s.vehicleNumber)}: <b>${money(s.amount)}</b>${s.litres ? ` · ${km(s.litres)} ലിറ്റർ` : ''}`))
+    );
+  }
+  lines.push(hint(shared
+    ? 'ഓരോ വാഹനത്തിനും വേറെ വേറെ ചെലവായി ചേർക്കും. ശരിയാണെങ്കിൽ "സേവ് ചെയ്യുക" അമർത്തൂ.'
+    : 'എല്ലാം ശരിയാണെങ്കിൽ "സേവ് ചെയ്യുക" അമർത്തൂ.'));
   return {
     text: lines.join('\n'),
     keyboard: {
       inline_keyboard: [
         [button('✅ സേവ് ചെയ്യുക', flowData(nonce, 'save'))],
-        [button('📝 കുറിപ്പ്', flowData(nonce, 'ed', 'note')), button('🔢 മീറ്റർ', flowData(nonce, 'ed', 'odo'))],
+        [
+          button('📝 കുറിപ്പ്', flowData(nonce, 'ed', 'note')),
+          ...(shared ? [] : [button('🔢 മീറ്റർ', flowData(nonce, 'ed', 'odo'))])
+        ],
         cancelRow(nonce)
       ]
     }
@@ -356,9 +420,11 @@ const tripSavedText = (trip) => [
   `തെറ്റിപ്പോയെങ്കിൽ ${UNDO_MINUTES} മിനിറ്റിനുള്ളിൽ "പിൻവലിക്കുക" അമർത്താം.`
 ].join('\n');
 
-const expenseSavedText = (expense) => [
+/** [sharedBetween]: the number of vehicles a can was split between. */
+const expenseSavedText = (expense, { total = expense.amount, sharedBetween = 0 } = {}) => [
   '✅ <b>ചെലവ് ചേർത്തു!</b>',
-  `${CATEGORIES[expense.category]} · ${money(expense.amount)}`,
+  `${CATEGORIES[expense.category]} · ${money(total)}` +
+    (sharedBetween > 1 ? ` · ${sharedBetween} വാഹനങ്ങൾക്ക് വീതിച്ചു` : ''),
   `തെറ്റിപ്പോയെങ്കിൽ ${UNDO_MINUTES} മിനിറ്റിനുള്ളിൽ "പിൻവലിക്കുക" അമർത്താം.`
 ].join('\n');
 
@@ -551,10 +617,14 @@ function expenseDetails(expense) {
   };
 }
 
-function deleteQuestion(what, item) {
+/** [group]: the other shares of the same can, when it was split. */
+function deleteQuestion(what, item, { group = null } = {}) {
   const lines = [what === 't'
     ? `🗑️ <b>${escapeHtml(item.clientName)}</b>-ന്റെ ${date(new Date(item.tripDate))}-ലെ ട്രിപ്പ് (${money(item.tripRate)}) ഡിലീറ്റ് ചെയ്യട്ടെ?`
-    : `🗑️ ${date(new Date(item.expenseDate))}-ലെ ${CATEGORIES[item.category] || ''} ചെലവ് (${money(item.amount)}) ഡിലീറ്റ് ചെയ്യട്ടെ?`];
+    : group && group.count > 1
+      ? `🗑️ ${date(new Date(item.expenseDate))}-ലെ കാനിലെ ഇന്ധനം (ആകെ ${money(group.total)}) ഡിലീറ്റ് ചെയ്യട്ടെ?\n` +
+        `ഇത് ${group.count} വാഹനങ്ങൾക്ക് വീതിച്ചതാണ്; എല്ലാ ഭാഗങ്ങളും ഒരുമിച്ച് പോകും.`
+      : `🗑️ ${date(new Date(item.expenseDate))}-ലെ ${CATEGORIES[item.category] || ''} ചെലവ് (${money(item.amount)}) ഡിലീറ്റ് ചെയ്യട്ടെ?`];
   if (what === 't' && item.driverSalaryPaid) {
     lines.push(`⚠️ ഇതിന്റെ ഡ്രൈവർ ശമ്പളം (${money(item.driverSalary)}) കൊടുത്തതായി രേഖയുണ്ട്. ഡിലീറ്റ് ചെയ്താൽ ആ രേഖയും പോകും.`);
   }
@@ -641,15 +711,19 @@ function expenseMonthText(summary, { canGoBack = true } = {}) {
     lines.push(
       `ആകെ <b>${money(summary.total)}</b> (${summary.count} ചെലവ്)`,
       '',
-      '📂 <b>എന്തിനൊക്കെ</b>',
+      `📂 <b>എന്തിനൊക്കെ</b> · ${money(summary.total)}`,
       quote(summary.categories.map((c) => {
         const line = `${CATEGORY_ICONS[c.category] || '🧾'} ${CATEGORIES[c.category] || c.category}: <b>${money(c.amount)}</b>`;
         return c.category === 'fuel' && c.litres > 0
           ? `${line}\n${hint(`${km(c.litres)} ലിറ്റർ · ലിറ്ററിന് ${money(c.litreAmount / c.litres)}`)}`
           : line;
       })),
-      '🚗 <b>വാഹനം തിരിച്ച്</b>',
-      quote(summary.vehicles.map((v) => (v.vehicleNumber
+      // The same money again, split by vehicle: said so, or the two lists
+      // read as if they were added together.
+      `🚗 <b>ഏത് വാഹനത്തിന്</b> · ${money(summary.total)}`,
+      hint('മുകളിലെ അതേ തുക, വാഹനം തിരിച്ച്'),
+      // Vehicles first, largest first; the business's own costs last.
+      quote([...summary.vehicles].sort((a, b) => (a.vehicleNumber ? 0 : 1) - (b.vehicleNumber ? 0 : 1)).map((v) => (v.vehicleNumber
         ? `${escapeHtml(v.vehicleNumber)}: <b>${money(v.amount)}</b>`
         : `🏢 ഒരു വാഹനത്തിനുമല്ല: <b>${money(v.amount)}</b>`)))
     );
@@ -801,6 +875,9 @@ module.exports = {
   contractPrompt,
   noContractsPrompt,
   vehiclePrompt,
+  sharePrompt,
+  splitShares,
+  shareNote,
   vehicleLabel,
   NO_VEHICLES,
   driverPrompt,

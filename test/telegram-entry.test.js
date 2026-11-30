@@ -409,6 +409,90 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     assert.equal(await Expense.countDocuments({ category: 'other' }), 0);
   });
 
+  await t.test('fuel in a can for several vehicles: split equally, one expense each', async () => {
+    outbox = [];
+    await say('➕ ചെലവ്');
+    await tap('ഇന്ധനം');
+    await say('4000');
+    await say('40');
+    const prompt = lastSent();
+    const labels = prompt.extra.reply_markup.inline_keyboard.flat().map((b) => b.text);
+    assert.ok(labels.some((l) => l.includes('പല വാഹനങ്ങൾക്ക്')), 'fuel can be shared');
+    assert.ok(!labels.some((l) => l.includes('ഒരു വാഹനത്തിനുമല്ല')), 'fuel is always some vehicle\'s');
+
+    await tap('പല വാഹനങ്ങൾക്ക്');
+    await tap('KL-07-AB-1234');
+    const shareId = findButton('KL-07-AB-1234').messageId;
+    const shown = screen.get(shareId).markup.inline_keyboard.flat().map((b) => b.text);
+    assert.ok(shown.includes('☑️ KL-07-AB-1234 · Etios'), 'ticked in place');
+    assert.ok(shown.includes('⬜ KL-07-CD-5678 · Jeep'));
+    await tap('തുടരുക');
+    assert.match(lastAnswer(), /കുറഞ്ഞത് 2/, 'one vehicle is not a share');
+    await tap('KL-07-CD-5678');
+    await tap('2 വാഹനങ്ങൾക്ക്');
+    await tap('ഇന്ന്');
+
+    const summary = lastSent();
+    assert.match(summary.text, /🛢️ <b>2 വാഹനങ്ങൾക്ക് തുല്യമായി<\/b>/);
+    assert.match(summary.text, /KL-07-AB-1234: <b>₹2,000<\/b> · 20 ലിറ്റർ/);
+    assert.match(summary.text, /KL-07-CD-5678: <b>₹2,000<\/b> · 20 ലിറ്റർ/);
+    assert.ok(!summary.extra.reply_markup.inline_keyboard.flat().some((b) => b.text.includes('മീറ്റർ')),
+      'no meter reading for a can');
+    await tap('സേവ് ചെയ്യുക');
+
+    const parts = await Expense.find({ userId, splitGroup: { $exists: true } }).lean();
+    assert.equal(parts.length, 2);
+    assert.deepEqual(parts.map((e) => String(e.vehicleId)).sort(), [String(taxi._id), String(jeep._id)].sort());
+    assert.ok(parts.every((e) => e.quantity === 20));
+    assert.equal(String(parts[0].splitGroup), String(parts[1].splitGroup));
+    assert.match(parts[0].notes, /കാനിൽ വാങ്ങിയ ഇന്ധനം: ആകെ ₹4,000, 2 വാഹനങ്ങൾക്ക്/);
+    assert.match(shownText(summary.message_id), /ഇന്ധനം · ₹4,000 · 2 വാഹനങ്ങൾക്ക് വീതിച്ചു/);
+
+    await tap('പിൻവലിക്കുക');
+    assert.equal(await Expense.countDocuments({ splitGroup: parts[0].splitGroup }), 0, 'undo takes the whole can');
+  });
+
+  await t.test('deleting one share of a can deletes the whole can', async () => {
+    const splitGroup = new mongoose.Types.ObjectId();
+    const [one] = await Expense.insertMany([
+      { category: 'fuel', amount: 1500, vehicleId: taxi._id, expenseDate: today, splitGroup, userId },
+      { category: 'fuel', amount: 1500, vehicleId: jeep._id, expenseDate: today, splitGroup, userId }
+    ]);
+    outbox = [];
+    await pressData(1, `dl:e:${one._id}`);
+    assert.match(lastSent().text, /ആകെ ₹3,000\) ഡിലീറ്റ് ചെയ്യട്ടെ\?\nഇത് 2 വാഹനങ്ങൾക്ക് വീതിച്ചതാണ്/);
+    await tap('അതെ, ഡിലീറ്റ്');
+    assert.equal(await Expense.countDocuments({ splitGroup }), 0);
+  });
+
+  await t.test('insurance and tax are always one vehicle\'s; maintenance may be the business\'s', async () => {
+    const options = async (category) => {
+      await say('➕ ചെലവ്');
+      await tap(category);
+      await say('1000');
+      const labels = lastSent().extra.reply_markup.inline_keyboard.flat().map((b) => b.text);
+      await say('വേണ്ട');
+      return labels;
+    };
+    for (const category of ['ഇൻഷുറൻസ്', 'ടാക്സ്']) {
+      const labels = await options(category);
+      assert.ok(!labels.some((l) => l.includes('ഒരു വാഹനത്തിനുമല്ല') || l.includes('പല വാഹനങ്ങൾക്ക്')), category);
+    }
+    const repairs = await options('അറ്റകുറ്റപ്പണി');
+    assert.ok(repairs.some((l) => l.includes('ഒരു വാഹനത്തിനുമല്ല')));
+    assert.ok(!repairs.some((l) => l.includes('പല വാഹനങ്ങൾക്ക്')), 'only fuel comes in a can');
+
+    // An old button can't sneak "not for a vehicle" past the rule.
+    await say('➕ ചെലവ്');
+    await tap('ഇൻഷുറൻസ്');
+    await say('1000');
+    const flow = await flowOf();
+    await pressData(flow.promptId, `f:${flow.nonce}:veh:none`);
+    assert.match(lastAnswer(), /പഴയതാണ്/);
+    assert.equal((await flowOf()).step, 'vehicle');
+    await say('വേണ്ട');
+  });
+
   await t.test('recent: newest first, open one, call and WhatsApp, delete with a warning', async () => {
     outbox = [];
     await say('📋 അടുത്തിടെ');
@@ -615,6 +699,9 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     const text = message.text;
     assert.match(text, /\(ഇതുവരെ\)/);
     assert.match(text, /ആകെ <b>₹7,800<\/b> \(4 ചെലവ്\)/);
+    assert.match(text, /📂 <b>എന്തിനൊക്കെ<\/b> · ₹7,800/);
+    assert.match(text, /🚗 <b>ഏത് വാഹനത്തിന്<\/b> · ₹7,800\n<i>മുകളിലെ അതേ തുക, വാഹനം തിരിച്ച്<\/i>/);
+    assert.ok(text.indexOf('KL 03 Q 5708') < text.indexOf('ഒരു വാഹനത്തിനുമല്ല'), 'vehicles first, the business last');
     assert.match(text, /⛽ ഇന്ധനം: <b>₹3,000<\/b>\n<i>20 ലിറ്റർ · ലിറ്ററിന് ₹100<\/i>/, 'price per litre from the bills with litres only');
     assert.match(text, /🔧 അറ്റകുറ്റപ്പണി: <b>₹4,500<\/b>/);
     assert.ok(text.indexOf('അറ്റകുറ്റപ്പണി') < text.indexOf('ഇന്ധനം'), 'largest first');

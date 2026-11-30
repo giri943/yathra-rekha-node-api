@@ -49,6 +49,14 @@ const expenseSchema = new mongoose.Schema({
     type: String,
     trim: true
   },
+  // Fuel bought in a can and shared between vehicles is saved as one expense
+  // per vehicle, an equal share each, so every vehicle's cost and profit stay
+  // complete. The shares carry the same id here, so undo and delete in
+  // Telegram treat them as the one purchase they were.
+  splitGroup: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: undefined
+  },
   userId: {
     type: String,
     required: true
