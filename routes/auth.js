@@ -1,5 +1,6 @@
 const express = require('express');
 const { serverError } = require('../utils/requestGuards');
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { OAuth2Client } = require('google-auth-library');
@@ -34,10 +35,12 @@ const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 // recovery path, which was the app's biggest usability failure.
 const TOKEN_LIFETIME = process.env.JWT_EXPIRES_IN || '365d';
 
+// Each token gets its own id (jti), so logging out cancels exactly that one.
 const generateToken = (userId) => {
   return jwt.sign({ userId }, process.env.JWT_SECRET, {
     expiresIn: TOKEN_LIFETIME,
-    algorithm: 'HS256'
+    algorithm: 'HS256',
+    jwtid: crypto.randomUUID()
   });
 };
 
@@ -286,6 +289,18 @@ router.get('/me', authenticateToken, async (req, res) => {
     });
   } catch (error) {
     // A database hiccup is not a bad token: don't sign the person out.
+    serverError(res, error, req);
+  }
+});
+
+// Log out: cancel this sign-in on the server too. The app deletes the token
+// from the phone either way; this makes a copy of it useless as well. Other
+// devices stay signed in.
+router.post('/logout', authenticateToken, async (req, res) => {
+  try {
+    await authenticateToken.revoke(req.token);
+    res.status(204).end();
+  } catch (error) {
     serverError(res, error, req);
   }
 });

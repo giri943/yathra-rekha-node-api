@@ -268,6 +268,34 @@ test('HTTP: OWASP checks and normal app flows', { skip }, async (t) => {
     assert.equal(ok.status, 201, ok.text);
   });
 
+  await t.test('logout cancels that token on the server, and only that one', async () => {
+    const auth = require('../middleware/auth');
+    const signIn = () => call('POST', '/api/auth/login', { body: { emailOrPhone: 'c@test.local', password: 'secret-c1' } });
+    const phone = (await signIn()).json.token;
+    const tablet = (await signIn()).json.token;
+    assert.notEqual(phone, tablet, 'each sign-in is its own token');
+
+    assert.equal((await call('POST', '/api/auth/logout', { token: phone })).status, 204);
+    assert.equal((await call('GET', '/api/auth/me', { token: phone })).status, 401, 'logged-out token refused');
+    assert.equal((await call('GET', '/api/trips', { token: phone })).status, 401);
+    assert.equal((await call('GET', '/api/auth/me', { token: tablet })).status, 200, 'the other sign-in still works');
+
+    // A token from before logout existed (no jti) can be cancelled too.
+    const cId = (await call('GET', '/api/auth/me', { token: tablet })).json.id;
+    const oldStyle = jwt.sign({ userId: cId }, process.env.JWT_SECRET, { expiresIn: '365d' });
+    assert.equal((await call('GET', '/api/auth/me', { token: oldStyle })).status, 200);
+    assert.equal((await call('POST', '/api/auth/logout', { token: oldStyle })).status, 204);
+    assert.equal((await call('GET', '/api/auth/me', { token: oldStyle })).status, 401);
+
+    // After a restart the server still remembers (loaded from the database).
+    auth._resetForTests();
+    assert.equal((await call('GET', '/api/auth/me', { token: phone })).status, 401);
+    assert.equal((await call('GET', '/api/auth/me', { token: tablet })).status, 200);
+
+    // Logging out twice: the second is simply refused.
+    assert.equal((await call('POST', '/api/auth/logout', { token: phone })).status, 401);
+  });
+
   await t.test('the cron key is only accepted in the header', async () => {
     assert.equal((await call('GET', '/api/telegram/run?key=cron-secret-for-tests')).status, 401);
     assert.equal((await call('GET', '/api/telegram/run', { headers: { 'x-cron-key': 'wrong' } })).status, 401);
