@@ -25,17 +25,19 @@ test('document schedule matches the app (ReminderService.remindsOn)', () => {
   ]);
 });
 
-test('documents due: most urgent first, only on reminder days', () => {
+test('documents due: the whole picture, most urgent first', () => {
   const today = at(2026, 11, 12, 9);
   const vehicles = [{
     vehicleNumber: 'KL-07-AB-1234',
     insuranceExpiry: at(2026, 11, 17, 0), // 5 days
     taxDate: at(2026, 11, 10, 0),          // 2 days ago
     testDate: at(2027, 3, 1, 0),           // far
-    pollutionDate: at(2026, 11, 25, 0)     // 13 days: not a reminder day
+    pollutionDate: at(2026, 11, 25, 0)     // 13 days: not a reminder day, still listed
   }];
   const due = fmt.documentsDue(vehicles, today);
-  assert.deepEqual(due.map((d) => [d.label, d.daysLeft]), [['ടാക്സ്', -2], ['ഇൻഷുറൻസ്', 5]]);
+  assert.deepEqual(due.map((d) => [d.label, d.daysLeft]), [
+    ['ടാക്സ്', -2], ['ഇൻഷുറൻസ്', 5], ['പൊള്യൂഷൻ', 13]
+  ]);
 
   const message = fmt.documentsMessage(due);
   assert.match(message, /^☀️ <b>സുപ്രഭാതം!<\/b>/, 'the morning message greets');
@@ -43,11 +45,32 @@ test('documents due: most urgent first, only on reminder days', () => {
   assert.match(message, /-ന്റെ ഇൻഷുറൻസ് 5 ദിവസത്തിൽ തീരും \(17\/11\/2026\)/);
   assert.match(message, /തീർന്നവ എത്രയും വേഗം പുതുക്കണേ/, 'an overdue document gets a nudge');
 
-  // The button lists everything within 30 days, reminder day or not.
+  // The button lists the same, any day.
   const all = fmt.documentsDue(vehicles, today, { all: true });
   assert.equal(all.length, 3);
   assert.doesNotMatch(fmt.documentsMessage(all, { all: true }), /സുപ്രഭാതം/, 'the button just answers');
   assert.match(fmt.documentsMessage([], { all: true }), /ഒരു രേഖയും കരാറും തീരുന്നില്ല/);
+});
+
+test('morning documents: sent daily while anything is expired, else on reminder days', () => {
+  const today = at(2026, 11, 30, 9);
+  const morning = (dates) => fmt.documentsDue([{ vehicleNumber: 'KL 07 BX 7788', ...dates }], today)
+    .map((d) => [d.label, d.daysLeft]);
+
+  // Expired 10 days ago (not a weekly day) plus 2 days left: both listed.
+  assert.deepEqual(morning({ taxDate: at(2026, 11, 20, 0), insuranceExpiry: at(2026, 12, 2, 0) }), [
+    ['ടാക്സ്', -10], ['ഇൻഷുറൻസ്', 2]
+  ]);
+  // Only an old expiry, off its weekly day: still every morning until renewed.
+  assert.deepEqual(morning({ taxDate: at(2026, 11, 20, 0) }), [['ടാക്സ്', -10]]);
+  // Nothing expired, 13 and 20 days left: neither is a reminder day, so no message.
+  assert.deepEqual(morning({ taxDate: at(2026, 12, 13, 0), testDate: at(2026, 12, 20, 0) }), []);
+  // ...but once one reaches a reminder day, the other comes along.
+  assert.deepEqual(morning({ taxDate: at(2026, 12, 5, 0), testDate: at(2026, 12, 20, 0) }), [
+    ['ടാക്സ്', 5], ['ടെസ്റ്റ്', 20]
+  ]);
+  // Beyond 30 days is never listed.
+  assert.deepEqual(morning({ taxDate: at(2027, 2, 1, 0) }), []);
 });
 
 test('scheduled messages: once each, at their hour', () => {
