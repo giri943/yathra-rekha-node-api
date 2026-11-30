@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const RevokedToken = require('../models/RevokedToken');
 
 /**
  * passwordChangedAt per user, cached briefly: checking it costs a database
@@ -18,6 +19,47 @@ async function passwordChangedAt(userId) {
   const value = user ? (user.passwordChangedAt || null) : undefined;
   cache.set(userId, { value, expires: Date.now() + CACHE_TTL_MS });
   return value;
+}
+
+// ------------------------------------------------------- logged-out tokens
+//
+// Tokens cancelled by logging out, held in memory (key → expiry in ms) so
+// checking one costs nothing. Loaded from the database once, on the first
+// request after a start, and kept in step by revoke() afterwards. This server
+// runs as a single instance, so memory and database never disagree.
+
+const revoked = new Map();
+let loading = null;
+
+function loadRevoked() {
+  if (!loading) {
+    loading = RevokedToken.find({ expiresAt: { $gt: new Date() } }).lean()
+      .then((rows) => {
+        for (const row of rows) revoked.set(row.key, row.expiresAt.getTime());
+      })
+      .catch((error) => {
+        loading = null; // try again on the next request
+        throw error;
+      });
+  }
+  return loading;
+}
+
+/**
+ * The name a token is cancelled under: its jti when it has one (every token
+ * issued from now on), otherwise its account and issue time, so tokens from
+ * before logout existed can be cancelled too.
+ */
+const tokenKey = (decoded) => decoded.jti || `${decoded.userId}:${decoded.iat}`;
+
+function isRevoked(decoded) {
+  const expires = revoked.get(tokenKey(decoded));
+  if (expires === undefined) return false;
+  if (expires <= Date.now()) {
+    revoked.delete(tokenKey(decoded));
+    return false;
+  }
+  return true;
 }
 
 const auth = async (req, res, next) => {
@@ -39,6 +81,11 @@ const auth = async (req, res, next) => {
   }
 
   try {
+    await loadRevoked();
+    if (isRevoked(decoded)) {
+      return res.status(401).json({ message: 'Token is not valid' });
+    }
+
     const changedAt = await passwordChangedAt(decoded.userId);
     // undefined: the account no longer exists.
     if (changedAt === undefined) {
@@ -52,10 +99,27 @@ const auth = async (req, res, next) => {
   }
 
   req.user = { id: decoded.userId };
+  req.token = { key: tokenKey(decoded), exp: decoded.exp };
   next();
 };
 
 /** Drops a user's cached entry after their password or account changes. */
 auth.forgetUser = (userId) => cache.delete(String(userId));
+
+/**
+ * Cancels the token of this request (logout). Takes effect at once; saved so
+ * it survives a restart, until the token would have expired by itself.
+ */
+auth.revoke = async ({ key, exp }) => {
+  const expiresAt = new Date(exp ? exp * 1000 : Date.now() + 366 * 24 * 60 * 60 * 1000);
+  revoked.set(key, expiresAt.getTime());
+  await RevokedToken.updateOne({ key }, { $set: { key, expiresAt } }, { upsert: true });
+};
+
+/** For tests: forget what is in memory, as a restart would. */
+auth._resetForTests = () => {
+  revoked.clear();
+  loading = null;
+};
 
 module.exports = auth;
