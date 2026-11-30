@@ -38,12 +38,15 @@ test('documents due: most urgent first, only on reminder days', () => {
   assert.deepEqual(due.map((d) => [d.label, d.daysLeft]), [['ടാക്സ്', -2], ['ഇൻഷുറൻസ്', 5]]);
 
   const message = fmt.documentsMessage(due);
-  assert.match(message, /KL-07-AB-1234<\/b> · ടാക്സ്: 2 ദിവസം മുൻപ് തീർന്നു ⚠️ \(10\/11\/2026\)/);
-  assert.match(message, /ഇൻഷുറൻസ്: 5 ദിവസം ബാക്കി \(17\/11\/2026\)/);
+  assert.match(message, /^☀️ <b>സുപ്രഭാതം!<\/b>/, 'the morning message greets');
+  assert.match(message, /KL-07-AB-1234<\/b>-ന്റെ ടാക്സ് 2 ദിവസം മുമ്പ് തീർന്നു ⚠️ \(10\/11\/2026\)/);
+  assert.match(message, /-ന്റെ ഇൻഷുറൻസ് 5 ദിവസത്തിൽ തീരും \(17\/11\/2026\)/);
+  assert.match(message, /തീർന്നവ എത്രയും വേഗം പുതുക്കണേ/, 'an overdue document gets a nudge');
 
   // The button lists everything within 30 days, reminder day or not.
   const all = fmt.documentsDue(vehicles, today, { all: true });
   assert.equal(all.length, 3);
+  assert.doesNotMatch(fmt.documentsMessage(all, { all: true }), /സുപ്രഭാതം/, 'the button just answers');
   assert.match(fmt.documentsMessage([], { all: true }), /ഒരു രേഖയും കരാറും തീരുന്നില്ല/);
 });
 
@@ -112,8 +115,8 @@ test('salary message lists each trip it is for', () => {
   const text = fmt.salaryMessage(group, today);
 
   assert.equal(text, [
-    '💰 <b>Girish</b>: ₹1,500 ബാക്കി',
-    '3 ട്രിപ്പ് (2 എണ്ണം മുമ്പത്തെ ദിവസങ്ങളിലേത്)',
+    '💰 <b>Girish-ന് ₹1,500</b> കൊടുക്കാനുണ്ട്',
+    '3 ട്രിപ്പിന്റേത്, അതിൽ 2 എണ്ണം മുമ്പത്തെ ദിവസങ്ങളിലേത്:',
     '',
     '• 03/11 · ABC School (കരാർ) — <b>₹250</b>',
     '• ഇന്നലെ · Ramesh (സവാരി, 45 കി.മീ) · KL-07-AB-1234 — <b>₹500</b>',
@@ -128,7 +131,7 @@ test('a long list keeps the newest trips and sums the rest', () => {
   const [group] = fmt.groupByDriver(trips);
   const lines = fmt.salaryMessage(group, today).split('\n');
 
-  assert.equal(lines[0], '💰 <b>Girish</b>: ₹2,500 ബാക്കി');
+  assert.equal(lines[0], '💰 <b>Girish-ന് ₹2,500</b> കൊടുക്കാനുണ്ട്');
   assert.equal(lines[3], '• …പഴയ 5 ട്രിപ്പ് കൂടി — <b>₹500</b>');
   assert.equal(lines.length, 4 + fmt.MAX_TRIP_LINES);
   assert.match(lines[lines.length - 1], /^• ഇന്ന് /);
@@ -153,10 +156,10 @@ test('paid button, confirmation and the settled message', () => {
   assert.match(fmt.confirmText(notice), /Girish-ന് ₹1,500 കൊടുത്തോ\?/);
 
   const settled = fmt.settledText(notice, { amount: 1500, by: 'Girish Soman', at: at(2026, 11, 12, 19, 12) });
-  assert.match(settled, /✅ <b>₹1,500 കൊടുത്തു<\/b> · 12\/11 7:12 PM · Girish Soman$/);
+  assert.match(settled, /✅ <b>₹1,500 കൊടുത്തു<\/b>, കണക്കിൽ ചേർത്തു 👍\n12\/11 7:12 PM · Girish Soman$/);
 
   const partial = fmt.settledText(notice, { amount: 750, by: null, at: at(2026, 11, 12, 9, 5) });
-  assert.match(partial, /₹750 കൊടുത്തു<\/b> · 12\/11 9:05 AM\n\(ബാക്കി ട്രിപ്പുകൾ/);
+  assert.match(partial, /₹750 കൊടുത്തു<\/b>, കണക്കിൽ ചേർത്തു 👍\n12\/11 9:05 AM\n\(ബാക്കി ട്രിപ്പുകൾ/);
 
   assert.equal(fmt.parsePayCallback('pay:x:0123456789abcdef01234567'), null);
   assert.equal(fmt.parsePayCallback('pay:y:not-an-id'), null);
@@ -178,18 +181,20 @@ test('month message: figures, loss worded as loss, top clients and vehicles', ()
   };
 
   const report = fmt.monthMessage(dashboard);
-  assert.match(report, /^📊 <b>ഒക്ടോബർ 2026<\/b>/);
-  assert.match(report, /ട്രിപ്പ്: 42 \(കരാർ 30, സവാരി 12\)/);
-  assert.match(report, /<b>നഷ്ടം: ₹5,000<\/b>/);
+  assert.match(report, /^📊 <b>ഒക്ടോബർ 2026-ലെ കണക്ക് റെഡി!<\/b>/);
+  assert.match(report, /<b>42 ട്രിപ്പ്<\/b> ഓടി \(കരാർ 30, സവാരി 12\)/);
+  assert.match(report, /വരുമാനം <b>₹1,20,000<\/b>/);
+  assert.match(report, /ഡ്രൈവർ ശമ്പളം ₹30,000 · മറ്റ് ചെലവുകൾ ₹95,000/);
+  assert.match(report, /ആകെ <b>₹5,000 നഷ്ടം<\/b> 🔻/);
   assert.match(report, /• ABC School: ₹60,000 \(20 ട്രിപ്പ്\)/);
-  assert.match(report, /• KL-07-AB-1234: 30 ട്രിപ്പ്, ലാഭം ₹20,000/);
-  assert.doesNotMatch(report, /ഇന്ന്:/);
-  assert.doesNotMatch(report, /ശമ്പളം ബാക്കി/);
+  assert.match(report, /• KL-07-AB-1234: 30 ട്രിപ്പ്, ₹20,000 ലാഭം/);
+  assert.doesNotMatch(report, /ഇന്ന് ഇതുവരെ/);
+  assert.doesNotMatch(report, /ഇനിയും കൊടുക്കാനുണ്ട്/);
 
   const soFar = fmt.monthMessage(dashboard, { soFar: true });
-  assert.match(soFar, /ഒക്ടോബർ 2026 \(ഇതുവരെ\)/);
-  assert.match(soFar, /ഇന്ന്: 2 ട്രിപ്പ്, ₹3,000/);
-  assert.match(soFar, /ശമ്പളം ബാക്കി: ₹1,500 \(2 ട്രിപ്പ്\)/);
+  assert.match(soFar, /^📊 <b>ഈ മാസം ഇതുവരെ<\/b> \(ഒക്ടോബർ 2026\)/);
+  assert.match(soFar, /ഇന്ന് ഇതുവരെ 2 ട്രിപ്പ്, ₹3,000\./);
+  assert.match(soFar, /ശമ്പളം ഇനിയും കൊടുക്കാനുണ്ട്: ₹1,500 \(2 ട്രിപ്പ്\)/);
 });
 
 test('chat name from Telegram', () => {
@@ -222,14 +227,16 @@ test('the morning message: documents, then contracts; either alone', () => {
   const contract = { name: 'ABC School', endDate: at(2026, 11, 19), daysLeft: 7 };
 
   const both = fmt.documentsMessage([doc], { contracts: [contract] });
-  assert.ok(both.startsWith('🚗 <b>രേഖകൾ ശ്രദ്ധിക്കണം</b>'));
+  assert.ok(both.startsWith('☀️ <b>സുപ്രഭാതം!</b> ഇന്ന് ശ്രദ്ധിക്കേണ്ട കാര്യങ്ങൾ:\n\n🚗 <b>വാഹന രേഖകൾ</b>'));
+  assert.ok(both.indexOf('🚗') < both.indexOf('📄'), 'documents first');
   assert.ok(both.includes(
-    '\n\n📄 <b>കരാറുകൾ തീരാറായി</b>\n\n• <b>ABC School</b>: 7 ദിവസത്തിൽ തീരും (19/11/2026)'
+    '\n\n📄 <b>തീരാറായ കരാറുകൾ</b>\n\n• <b>ABC School</b> 7 ദിവസത്തിൽ തീരും (19/11/2026)'
   ));
+  assert.doesNotMatch(both, /എത്രയും വേഗം/, 'nothing overdue, no nudge');
 
   const onlyContract = fmt.documentsMessage([], { contracts: [{ ...contract, daysLeft: 1 }] });
-  assert.match(onlyContract, /^📄 /);
-  assert.ok(onlyContract.includes('ABC School</b>: നാളെ തീരും'));
+  assert.match(onlyContract, /^☀️ .*\n\n📄 /);
+  assert.ok(onlyContract.includes('ABC School</b> നാളെ തീരും'));
   assert.doesNotMatch(onlyContract, /🚗/);
   assert.match(fmt.documentsMessage([], { contracts: [{ ...contract, daysLeft: 0 }] }), /ഇന്ന് തീരും/);
 });
@@ -242,26 +249,46 @@ test('evening: the day in figures, or a nudge when nothing was entered', () => {
     tripCount: 3, contractTripCount: 2, savariTripCount: 1, revenue: 6200,
     driverSalary: 600, otherExpense: 200, totalExpense: 800, profit: 5400
   }), now);
-  assert.equal(busy, [
-    '📋 <b>ഇന്ന് (12/11)</b>',
+  const lines = busy.split('\n');
+  assert.equal(lines[0], '🌙 <b>ഇന്നത്തെ കണക്ക് (12/11)</b>');
+  assert.match(lines[2], /^(നല്ല ദിവസമായിരുന്നു!|ഇന്ന് നന്നായി ഓടി!|കൊള്ളാം, നല്ലൊരു ദിവസം!) <b>3 ട്രിപ്പ്<\/b> ഓടി \(കരാർ 2, സവാരി 1\)\.$/);
+  assert.deepEqual(lines.slice(3), [
+    'വരുമാനം <b>₹6,200</b>',
+    'ചെലവ് ₹800 (ശമ്പളം ₹600, മറ്റ് ₹200)',
+    'ഇന്ന് <b>₹5,400 ലാഭം</b> 👍',
     '',
-    'ട്രിപ്പ്: 3 (കരാർ 2, സവാരി 1)',
-    'വരുമാനം: ₹6,200',
-    'ചെലവ്: ₹800 (ശമ്പളം ₹600, മറ്റ് ₹200)',
-    '<b>ലാഭം: ₹5,400</b>',
-    '',
-    'ഈ മാസം ഇതുവരെ: ലാഭം ₹50,000'
-  ].join('\n'));
+    'ഈ മാസം ഇതുവരെ ₹50,000 ലാഭം.'
+  ]);
+  // The same words all day (a repeat later that night reads the same).
+  const busyToday = {
+    tripCount: 3, contractTripCount: 2, savariTripCount: 1, revenue: 6200,
+    driverSalary: 600, otherExpense: 200, totalExpense: 800, profit: 5400
+  };
+  assert.equal(fmt.eveningMessage(day(busyToday), at(2026, 11, 12, 22, 45)), busy);
 
   const salaryOnly = fmt.eveningMessage(day({
     tripCount: 1, contractTripCount: 1, savariTripCount: 0, revenue: 1000,
     driverSalary: 750, otherExpense: 0, totalExpense: 750, profit: 250
   }, -3000), now);
-  assert.ok(salaryOnly.includes('ചെലവ്: ₹750 (ഡ്രൈവർ ശമ്പളം)'));
-  assert.match(salaryOnly, /ഈ മാസം ഇതുവരെ: നഷ്ടം ₹3,000$/);
+  assert.ok(salaryOnly.includes('ചെലവ് ₹750 (ഡ്രൈവർ ശമ്പളം)'));
+  assert.match(salaryOnly, /ഈ മാസം ഇതുവരെ <b>₹3,000 നഷ്ടം<\/b> 🔻$/);
+
+  // A loss today in a good month is put in proportion.
+  const badDay = fmt.eveningMessage(day({
+    tripCount: 1, contractTripCount: 0, savariTripCount: 1, revenue: 400,
+    driverSalary: 100, otherExpense: 900, totalExpense: 1000, profit: -600
+  }), now);
+  assert.match(badDay, /ഇന്ന് ചെലവ് കുറച്ച് കൂടുതലായിരുന്നു\. <b>1 ട്രിപ്പ്<\/b> ഓടി \(സവാരി\)\./,
+    'one kind of trip: no "കരാർ 0"');
+  assert.match(badDay, /ഇന്ന് <b>₹600 നഷ്ടം<\/b> 🔻/);
+  assert.match(badDay, /സാരമില്ല, ഈ മാസം ഇതുവരെ ₹50,000 ലാഭത്തിലാണ്\.$/);
 
   const idle = fmt.eveningMessage(day({ tripCount: 0, otherExpense: 0 }), now);
-  assert.equal(idle, '❓ <b>ഇന്ന് (12/11) ട്രിപ്പ് ഒന്നും ചേർത്തിട്ടില്ല.</b>\nഓടിയെങ്കിൽ ആപ്പിൽ ചേർക്കാൻ മറക്കല്ലേ.');
+  assert.match(idle, /^🌙 <b>ഇന്ന് \(12\/11\) /);
+  assert.match(idle, /ട്രിപ്പ് ഒന്നും/);
+  assert.match(idle, /ചേർ(ത്തേക്കണേ|ത്തോളൂ)/);
+  const nextDay = fmt.eveningMessage(day({ tripCount: 0, otherExpense: 0 }), at(2026, 11, 13, 20, 30));
+  assert.notEqual(idle.split('\n')[1], nextDay.split('\n')[1], 'the nudge varies day to day');
 
   const idleWithFuel = fmt.eveningMessage(day({ tripCount: 0, otherExpense: 1500 }), now);
   assert.match(idleWithFuel, /ഇന്നത്തെ ചെലവ്: ₹1,500$/);
@@ -312,16 +339,19 @@ test('renew: the new date as he would type it', () => {
   const error = (text) => fmt.parseExpiryDate(text, today).error;
   assert.match(error('hello'), /മനസ്സിലായില്ല/);
   assert.match(error('2027-11-17'), /മനസ്സിലായില്ല/);
-  assert.match(error('31/02/2027'), /തീയതി ഇല്ല/);
-  assert.match(error('12/11/2026'), /കഴിഞ്ഞുപോയി/); // today: not a renewal
-  assert.match(error('17/11/2025'), /കഴിഞ്ഞുപോയി/);
+  assert.match(error('31/02/2027'), /തീയതി ഇല്ലല്ലോ/);
+  assert.match(error('12/11/2026'), /കഴിഞ്ഞുപോയല്ലോ/); // today: not a renewal
+  assert.match(error('17/11/2025'), /കഴിഞ്ഞുപോയല്ലോ/);
   assert.match(error('17/11/2097'), /വർഷം/);
 
   assert.equal(fmt.longDate(at(2027, 11, 17)), '17 നവംബർ 2027');
   assert.ok(fmt.renewConfirmText('KL-07-AB-1234', 'insuranceExpiry', at(2027, 11, 17))
     .includes('<b>17 നവംബർ 2027</b> (17/11/2027)'));
+  assert.ok(fmt.renewConfirmText('KL-07-AB-1234', 'insuranceExpiry', at(2027, 11, 17))
+    .endsWith('വരെ. ഇതുതന്നെയല്ലേ?'));
   assert.ok(fmt.renewDoneText('KL-07-AB-1234', 'taxDate', at(2027, 11, 17), 'Girish')
-    .startsWith('✅ <b>KL-07-AB-1234 ടാക്സ്</b> 17/11/2027 വരെ പുതുക്കി · Girish'));
+    .startsWith('✅ ശരി! <b>KL-07-AB-1234-ന്റെ ടാക്സ്</b> 17/11/2027 വരെ പുതുക്കി · Girish'));
+  assert.match(fmt.renewPrompt('KL-07-AB-1234', 'insuranceExpiry'), /പുതിയ ഇൻഷുറൻസ് എന്നുവരെയാണ്\?/);
   assert.ok(fmt.isCancelWord('വേണ്ട'));
   assert.ok(fmt.isCancelWord('Cancel'));
   assert.ok(!fmt.isCancelWord('17/11/2027'));
@@ -336,7 +366,7 @@ test('driver statement: totals, paid and owed, each trip', () => {
   ]);
 
   assert.equal(fmt.driverStatement(group, 2026, 10), [
-    '🧾 <b>Girish</b> · ഒക്ടോബർ 2026',
+    '🧾 <b>Girish</b> · ഒക്ടോബർ 2026-ലെ കണക്ക്',
     '',
     'ട്രിപ്പ്: 3',
     'ആകെ ശമ്പളം: ₹2,000',
@@ -349,10 +379,11 @@ test('driver statement: totals, paid and owed, each trip', () => {
   ].join('\n'));
 
   assert.equal(fmt.driverStatementShort(group, 2026, 10),
-    'Girish · ഒക്ടോബർ 2026\nട്രിപ്പ്: 3\nആകെ ശമ്പളം: ₹2,000\nകൊടുത്തത്: ₹1,500\nബാക്കി: ₹500');
+    'നമസ്കാരം Girish, ഒക്ടോബർ 2026-ലെ കണക്ക്:\nട്രിപ്പ്: 3\nആകെ ശമ്പളം: ₹2,000\n' +
+    'കൊടുത്തത്: ₹1,500\nബാക്കി: ₹500\nനന്ദി 🙏');
 
   const [allPaid] = fmt.groupByDriver([trip({ driverSalaryPaid: true })]);
-  assert.ok(fmt.driverStatement(allPaid, 2026, 11).includes('ബാക്കി: ഇല്ല ✅'));
+  assert.ok(fmt.driverStatement(allPaid, 2026, 11).includes('ബാക്കി ഒന്നുമില്ല ✅'));
 
   const many = [];
   for (let i = 0; i < 45; i++) many.push(trip({ driverSalary: 100 }));
