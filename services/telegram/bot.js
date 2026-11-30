@@ -552,6 +552,7 @@ function menuItem(link, chatId, item) {
     case 'recent': return entry.sendRecent(link, chatId);
     case 'bill': return entry.sendBillContracts(link, chatId);
     case 'driver': return entry.sendDriverPicker(link, chatId);
+    case 'expenses': return entry.sendExpenseMonth(link, chatId);
     case 'month': return sendThisMonth(link.userId, chats);
     case 'salary': return sendSalary(link.userId, chats);
     case 'documents': return sendDocuments(link.userId, chats, { all: true });

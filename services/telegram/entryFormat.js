@@ -122,8 +122,8 @@ const MENU_ITEMS = [
   ['➕ ട്രിപ്പ് ചേർക്കുക', 'trip'], ['➕ ചെലവ് ചേർക്കുക', 'expense'],
   ['📋 അടുത്തിടെ', 'recent'], ['🔎 തിരയുക', 'search'],
   ['📄 ബിൽ', 'bill'], ['👤 ഡ്രൈവർ', 'driver'],
-  ['📊 ഈ മാസം', 'month'], ['💰 ശമ്പളം ബാക്കി', 'salary'],
-  ['🚗 രേഖകൾ', 'documents']
+  ['📊 ഈ മാസം', 'month'], ['🧾 ചെലവുകൾ', 'expenses'],
+  ['💰 ശമ്പളം ബാക്കി', 'salary'], ['🚗 രേഖകൾ', 'documents']
 ];
 
 const greetingText = (name) =>
@@ -434,7 +434,7 @@ function recentExpenses(expenses, page, hasMore) {
       inline_keyboard: [
         ...openButtons(expenses, 'e', from),
         ...(nav.length ? [nav] : []),
-        [button('📋 ട്രിപ്പുകൾ കാണുക', 'r:t:0')]
+        [button('📊 മാസത്തെ ചെലവ് കണക്ക്', 'm:expenses'), button('📋 ട്രിപ്പുകൾ കാണുക', 'r:t:0')]
       ]
     }
   };
@@ -598,6 +598,64 @@ const billNoTrips = (contractName, year, month) =>
 const billSent = (contractName, year, month) =>
   `📄 <b>${escapeHtml(contractName)}</b> · ${monthYear(year, month)} ബിൽ താഴെ 👇`;
 
+// ---------------------------------------------------- the month's expenses
+
+/**
+ * A month's expenses: the total, by category (fuel with litres and the price
+ * per litre), by vehicle, the driver pay on top, and last month's total.
+ * [summary]: { year, month, isCurrent, total, count, categories: [{ category,
+ * amount, count, litres, litreAmount }], vehicles: [{ vehicleNumber, amount }],
+ * driverSalary, previousTotal }. [canGoBack]: an earlier month exists to show.
+ */
+function expenseMonthText(summary, { canGoBack = true } = {}) {
+  const { year, month, isCurrent } = summary;
+  const lines = [`🧾 <b>ചെലവുകൾ · ${monthYear(year, month)}</b>${isCurrent ? ' (ഇതുവരെ)' : ''}`, ''];
+
+  if (summary.count === 0) {
+    lines.push(isCurrent ? 'ഈ മാസം ചെലവുകൾ ഒന്നും ചേർത്തിട്ടില്ല.' : 'ആ മാസം ചെലവുകൾ ഒന്നും ചേർത്തിട്ടില്ല.');
+  } else {
+    lines.push(`ആകെ <b>${money(summary.total)}</b> (${summary.count} ചെലവ്)`, '', '<b>എന്തിനൊക്കെ</b>');
+    for (const c of summary.categories) {
+      let line = `${CATEGORY_ICONS[c.category] || '🧾'} ${CATEGORIES[c.category] || c.category}: ${money(c.amount)}`;
+      if (c.category === 'fuel' && c.litres > 0) {
+        line += ` · ${km(c.litres)} ലിറ്റർ, ലിറ്ററിന് ${money(c.litreAmount / c.litres)}`;
+      }
+      lines.push(line);
+    }
+    lines.push('', '<b>വാഹനം തിരിച്ച്</b>');
+    for (const v of summary.vehicles) {
+      lines.push(v.vehicleNumber
+        ? `🚗 ${escapeHtml(v.vehicleNumber)}: ${money(v.amount)}`
+        : `🏢 ഒരു വാഹനത്തിനുമല്ല: ${money(v.amount)}`);
+    }
+  }
+
+  lines.push('');
+  if (summary.driverSalary > 0) {
+    lines.push(`🧑‍✈️ ഇതിന് പുറമേ ഡ്രൈവർ ശമ്പളം: ${money(summary.driverSalary)}`);
+  }
+  const previous = new Date(year, month - 2, 1);
+  lines.push(`📅 ${MONTHS[previous.getMonth()]}-ലെ ചെലവ്: ${money(summary.previousTotal)}`);
+
+  const nav = [];
+  if (canGoBack) {
+    nav.push(button(`◀️ ${MONTHS[previous.getMonth()]}`, `x:${ym({ year: previous.getFullYear(), month: previous.getMonth() + 1 })}`));
+  }
+  if (!isCurrent) {
+    const next = new Date(year, month, 1);
+    nav.push(button(`${MONTHS[next.getMonth()]} ▶️`, `x:${ym({ year: next.getFullYear(), month: next.getMonth() + 1 })}`));
+  }
+  return {
+    text: lines.join('\n'),
+    keyboard: {
+      inline_keyboard: [
+        ...(nav.length ? [nav] : []),
+        [button('📋 ചെലവുകളുടെ ലിസ്റ്റ്', 'r:e:0'), button('➕ ചെലവ് ചേർക്കുക', 'm:expense')]
+      ]
+    }
+  };
+}
+
 // ------------------------------------------------------------------ driver
 
 const driverPickPrompt = (drivers) => drivers.length === 0
@@ -682,6 +740,12 @@ function parseCallback(data) {
     }
     return out;
   }
+  if (head === 'x' && parts.length === 2 && /^\d{6}$/.test(parts[1])) {
+    const year = Number(parts[1].slice(0, 4));
+    const month = Number(parts[1].slice(4));
+    if (month < 1 || month > 12 || year < 2020) return null;
+    return { kind: 'expenses', year, month };
+  }
   if (head === 'd' && parts.length >= 2 && parts.length <= 3 && ID.test(parts[1])) {
     const action = parts[2] ?? 's';
     if (!['s', 't', 'p'].includes(action)) return null;
@@ -760,6 +824,7 @@ module.exports = {
   billNoTrips,
   billSent,
   recentMonths,
+  expenseMonthText,
   driverPickPrompt,
   driverSummaryText,
   driverTrips,
