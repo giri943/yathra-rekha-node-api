@@ -194,26 +194,8 @@ const sharePrompt = (nonce, vehicles, selected) => prompt(nonce,
     )]
   ]);
 
-/**
- * [amount] (and [litres]) in [count] equal shares that add up exactly: whole
- * rupees when the amount is whole (₹4,000 → 1,334 + 1,333 + 1,333), else
- * paise; litres to 0.01. The first vehicles take the odd rupee.
- */
-function splitShares(amount, litres, count) {
-  const split = (total, unit) => {
-    const units = Math.round(total / unit);
-    const base = Math.floor(units / count);
-    const extra = units - base * count;
-    return Array.from({ length: count }, (_, i) => Math.round((base + (i < extra ? 1 : 0)) * unit * 100) / 100);
-  };
-  const amounts = split(amount, Number.isInteger(amount) ? 1 : 0.01);
-  const quantities = litres ? split(litres, 0.01) : Array(count).fill(null);
-  return amounts.map((a, i) => ({ amount: a, litres: quantities[i] }));
-}
-
-/** The note every share of a can carries. */
-const shareNote = (amount, count) =>
-  `🛢️ കാനിൽ വാങ്ങിയ ഇന്ധനം: ആകെ ${money(amount)}, ${count} വാഹനങ്ങൾക്ക് തുല്യമായി`;
+// The even split and its note are the server's one rule (../expenseRules.js).
+const { splitShares, shareNote } = require('../expenseRules');
 
 const NO_VEHICLES = 'ആപ്പിൽ വാഹനങ്ങൾ ഒന്നും ചേർത്തിട്ടില്ല. ആദ്യം ആപ്പിൽ വാഹനം ചേർത്തോളൂ 🙏';
 

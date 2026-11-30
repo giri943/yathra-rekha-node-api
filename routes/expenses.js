@@ -7,6 +7,7 @@ const Expense = require('../models/Expense');
 const Vehicle = require('../models/Vehicle');
 const auth = require('../middleware/auth');
 const { queryFrom, containsRegex, vehicleIdsMatching } = require('../utils/search');
+const rules = require('../services/expenseRules');
 
 // List expenses, newest first, optionally scoped to a month or a vehicle.
 router.get('/', auth, async (req, res) => {
@@ -76,10 +77,35 @@ router.get('/', auth, async (req, res) => {
 router.post('/', auth, async (req, res) => {
   try {
     const data = { ...withoutProtected(req.body), userId: req.user.id };
+    // Ids are the server's to give.
+    delete data.splitGroup;
+
+    // Fuel bought in a can for several vehicles: one expense per vehicle,
+    // equal shares (services/expenseRules.js). Answers with the first share
+    // and how many there are.
+    const shareIds = data.shareVehicleIds;
+    delete data.shareVehicleIds;
+    if (Array.isArray(shareIds)) {
+      if (data.category !== 'fuel') return res.status(400).json({ message: rules.SHARE_FUEL_ONLY });
+      const result = await rules.saveSharedFuel({
+        userId: req.user.id,
+        amount: data.amount,
+        quantity: data.quantity,
+        expenseDate: data.expenseDate,
+        vehicleIds: shareIds,
+        notes: data.notes
+      });
+      if (result.error) return res.status(400).json({ message: result.error });
+      const first = await Expense.findById(result.expenses[0]._id)
+        .populate('vehicleId', 'vehicleNumber model').lean();
+      return res.status(201).json({ ...first, sharedBetween: result.expenses.length });
+    }
 
     // An empty string from the form is not a valid ObjectId; drop it so the
     // expense is simply recorded against no particular vehicle.
     if (!data.vehicleId) delete data.vehicleId;
+    const ruleError = rules.vehicleRuleError(data.category, data.vehicleId);
+    if (ruleError) return res.status(400).json({ message: ruleError });
 
     const foreign = await foreignReference(req.user.id, [[Vehicle, data.vehicleId]]);
     if (foreign) return res.status(400).json({ message: foreign });
@@ -101,7 +127,22 @@ router.put('/:id', auth, async (req, res) => {
     // Without this, a body with "userId" moved the expense into another
     // account (and $set/$unset keys reached MongoDB as operators).
     const data = withoutProtected(req.body);
-    if (!data.vehicleId) data.vehicleId = null;
+    delete data.splitGroup;
+    delete data.shareVehicleIds;
+    // Only a vehicleId that was sent changes the vehicle: an edit leaving it
+    // out used to clear it.
+    if ('vehicleId' in data && !data.vehicleId) data.vehicleId = null;
+
+    // The vehicle rule, on the expense as it will be after this edit.
+    const current = await Expense.findOne({ _id: req.params.id, userId: req.user.id })
+      .select('category vehicleId').lean().catch(() => null);
+    if (current) {
+      const ruleError = rules.vehicleRuleError(
+        data.category || current.category,
+        'vehicleId' in data ? data.vehicleId : current.vehicleId
+      );
+      if (ruleError) return res.status(400).json({ message: ruleError });
+    }
 
     const foreign = await foreignReference(req.user.id, [[Vehicle, data.vehicleId]]);
     if (foreign) return res.status(400).json({ message: foreign });
@@ -121,17 +162,17 @@ router.put('/:id', auth, async (req, res) => {
   }
 });
 
+// Deleting one share of a shared can deletes the whole can: the shares are
+// one purchase. Answers how many were removed.
 router.delete('/:id', auth, async (req, res) => {
   try {
-    const expense = await Expense.findOneAndDelete({
-      _id: req.params.id,
-      userId: req.user.id
-    });
-
+    const expense = await Expense.findOne({ _id: req.params.id, userId: req.user.id })
+      .select('splitGroup').lean();
     if (!expense) {
       return res.status(404).json({ message: 'ചെലവ് കണ്ടെത്തിയില്ല' });
     }
-    res.json({ message: 'ചെലവ് നീക്കം ചെയ്തു' });
+    const result = await Expense.deleteMany(rules.sameExpense(expense, req.user.id));
+    res.json({ message: 'ചെലവ് നീക്കം ചെയ്തു', deleted: result.deletedCount });
   } catch (error) {
     serverError(res, error, req);
   }
