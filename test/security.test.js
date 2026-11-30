@@ -150,7 +150,7 @@ test('HTTP: OWASP checks and normal app flows', { skip }, async (t) => {
   const eA = await call('POST', '/api/expenses', { token: A, body: { category: 'fuel', amount: 2500, expenseDate: '2026-11-21T00:00:00.000', vehicleId: vehicleA } });
   assert.equal(eA.status, 201, eA.text);
   const expenseA = eA.json._id;
-  const editExpense = await call('PUT', `/api/expenses/${expenseA}`, { token: A, body: { category: 'fuel', amount: 2600, expenseDate: '2026-11-21T00:00:00.000', vehicleId: '' } });
+  const editExpense = await call('PUT', `/api/expenses/${expenseA}`, { token: A, body: { category: 'fuel', amount: 2600, expenseDate: '2026-11-21T00:00:00.000', vehicleId: vehicleA } });
   assert.equal(editExpense.status, 200, editExpense.text);
   assert.equal(editExpense.json.amount, 2600);
 

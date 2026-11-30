@@ -14,7 +14,6 @@
 // app's own formulas.
 
 const crypto = require('crypto');
-const mongoose = require('mongoose');
 const api = require('./api');
 const ef = require('./entryFormat');
 const { escapeHtml, date: fmtDate } = require('./format');
@@ -34,12 +33,9 @@ const { containsRegex, vehicleIdsMatching } = require('../../utils/search');
 /** An unfinished entry is dropped after this long without an answer. */
 const FLOW_MINUTES = 60;
 
-/**
- * Costs that may belong to the business rather than a vehicle (tools, an
- * accountant). Insurance and tax are always one vehicle's; fuel is one
- * vehicle's, or a can shared between several.
- */
-const BUSINESS_COSTS = ['maintenance', 'spareParts', 'other'];
+/** Which costs need a vehicle, and shared cans: one rule with the app. */
+const rules = require('../expenseRules');
+const { BUSINESS_COSTS } = rules;
 
 const TRIP_POPULATE = [
   { path: 'contractId', select: 'contractName' },
@@ -728,18 +724,17 @@ async function saveExpense(link, chatId, messageId, nonce) {
 
     // A can shared between vehicles: one expense per vehicle, equal shares,
     // tied together so undo and delete take the whole can.
-    const shares = await sharesOf(link, data);
-    if (shares) {
-      const splitGroup = new mongoose.Types.ObjectId();
-      const notes = [ef.shareNote(data.amount, shares.length), data.notes].filter(Boolean).join('\n');
-      const saved = await Expense.insertMany(shares.map((share) => ({
-        ...base,
-        amount: share.amount,
-        vehicleId: share.vehicleId,
-        ...(share.litres ? { quantity: share.litres } : {}),
-        notes,
-        splitGroup
-      })));
+    if (Array.isArray(data.shared)) {
+      const result = await rules.saveSharedFuel({
+        userId: link.userId,
+        amount: data.amount,
+        quantity: data.quantity,
+        expenseDate: base.expenseDate,
+        vehicleIds: data.shared,
+        notes: data.notes
+      });
+      if (result.error) throw new Error(result.error);
+      const saved = result.expenses;
       link.flow = null;
       await safeEdit(chatId, messageId, ef.expenseSavedText(saved[0], {
         total: data.amount, sharedBetween: saved.length
@@ -747,7 +742,6 @@ async function saveExpense(link, chatId, messageId, nonce) {
       return 'ചേർത്തു 👍';
     }
 
-    if (Array.isArray(data.shared)) throw new Error('shared vehicles no longer exist');
     if (data.vehicleId && !(await findOwned(Vehicle, link.userId, data.vehicleId))) {
       throw new Error('vehicle no longer exists');
     }
@@ -795,9 +789,7 @@ async function undo(link, query, { what, id }) {
 }
 
 /** The filter for an entry: a shared can's every share, else just the one. */
-const sameEntry = (link, item) => (item.splitGroup
-  ? { userId: link.userId, splitGroup: item.splitGroup }
-  : { _id: item._id, userId: link.userId });
+const sameEntry = (link, item) => rules.sameExpense(item, link.userId);
 
 /** How many shares a can was split into and its total; null if not split. */
 async function shareGroup(link, expense) {
