@@ -159,7 +159,7 @@ test('Telegram bot', { skip }, async (t) => {
 
     outbox = [];
     await bot.handleUpdate(message(STRANGER, `/start ${code}`, 'Stranger'));
-    assert.match(sent()[0].text, /പഴയതാണ്/);
+    assert.match(sent()[0].text, /പഴയതായല്ലോ/);
     assert.equal(await TelegramLink.countDocuments({ chatId: STRANGER }), 0);
   });
 
@@ -169,7 +169,7 @@ test('Telegram bot', { skip }, async (t) => {
     assert.equal(await TelegramLink.countDocuments({ userId }), 2);
     const toOwner = sent().filter((m) => m.chatId === OWNER);
     assert.equal(toOwner.length, 1);
-    assert.match(toOwner[0].text, /Son<\/b> കൂടി/);
+    assert.match(toOwner[0].text, /Son<\/b>-നെ കൂടി/);
   });
 
   await t.test('nothing before 9 AM; documents at 9 to both', async () => {
@@ -179,10 +179,10 @@ test('Telegram bot', { skip }, async (t) => {
 
     await bot.runDueJobs({ now: at(2026, 11, 12, 9, 0) });
     assert.deepEqual(sent().map((m) => m.chatId).sort(), [OWNER, SON]);
-    assert.match(sent()[0].text, /ടാക്സ്: 2 ദിവസം മുൻപ് തീർന്നു/);
-    assert.match(sent()[0].text, /ഇൻഷുറൻസ്: 5 ദിവസം ബാക്കി/);
-    assert.ok(sent()[0].text.includes('📄 <b>കരാറുകൾ തീരാറായി</b>'));
-    assert.ok(sent()[0].text.includes('Hospital run</b>: 7 ദിവസത്തിൽ തീരും (19/11/2026)'));
+    assert.match(sent()[0].text, /KL-07-AB-1234<\/b>-ന്റെ ടാക്സ് 2 ദിവസം മുമ്പ് തീർന്നു/);
+    assert.match(sent()[0].text, /-ന്റെ ഇൻഷുറൻസ് 5 ദിവസത്തിൽ തീരും/);
+    assert.ok(sent()[0].text.includes('📄 <b>തീരാറായ കരാറുകൾ</b>'));
+    assert.ok(sent()[0].text.includes('Hospital run</b> 7 ദിവസത്തിൽ തീരും (19/11/2026)'));
     assert.ok(!sent()[0].text.includes('ABC School'), 'a contract far from its end is not mentioned');
 
     outbox = [];
@@ -196,12 +196,12 @@ test('Telegram bot', { skip }, async (t) => {
     await bot.runDueJobs({ now: at(2026, 11, 12, 19, 0) });
     const toOwner = sent().filter((m) => m.chatId === OWNER);
     assert.equal(toOwner.length, 3); // header + Girish + Raju
-    assert.match(toOwner[0].text, /2 ഡ്രൈവർ, ആകെ ₹2,000/);
-    assert.match(toOwner[1].text, /Girish<\/b>: ₹1,500 ബാക്കി/);
+    assert.match(toOwner[0].text, /2 പേർക്ക് ശമ്പളം കൊടുക്കാനുണ്ട്<\/b>, ആകെ <b>₹2,000<\/b>/);
+    assert.match(toOwner[1].text, /Girish-ന് ₹1,500<\/b> കൊടുക്കാനുണ്ട്/);
     assert.match(toOwner[1].text, /• ഇന്നലെ · ABC School \(കരാർ\) · KL-07-AB-1234 — <b>₹750<\/b>/);
-    assert.match(toOwner[2].text, /Raju<\/b>: ₹500 ബാക്കി\n1 ട്രിപ്പ്/); // not the paid or future ones
+    assert.match(toOwner[2].text, /Raju-ന് ₹500<\/b> കൊടുക്കാനുണ്ട്\n1 ട്രിപ്പിന്റേത്/); // not the paid or future ones
 
-    girishCopies = sent().filter((m) => /Girish<\/b>/.test(m.text));
+    girishCopies = sent().filter((m) => /Girish-ന് ₹[\d,]+<\/b> കൊടുക്കാനുണ്ട്/.test(m.text));
     assert.equal(girishCopies.length, 2);
     const notice = await SalaryNotice.findOne({ driverName: 'Girish' });
     assert.equal(notice.messages.length, 2);
@@ -216,9 +216,9 @@ test('Telegram bot', { skip }, async (t) => {
     await bot.runDueJobs({ now: at(2026, 11, 12, 20, 30) });
     assert.deepEqual(sent().map((m) => m.chatId).sort(), [OWNER, SON]);
     const text = sent()[0].text;
-    assert.ok(text.startsWith('📋 <b>ഇന്ന് (12/11)</b>'));
-    assert.ok(text.includes('ട്രിപ്പ്: 3 (കരാർ 3, സവാരി 0)'));
-    assert.ok(text.includes('വരുമാനം: ₹3,000'));
+    assert.ok(text.startsWith('🌙 <b>ഇന്നത്തെ കണക്ക് (12/11)</b>'));
+    assert.ok(text.includes('<b>3 ട്രിപ്പ്</b> ഓടി (എല്ലാം കരാർ).'));
+    assert.ok(text.includes('വരുമാനം <b>₹3,000</b>'));
 
     outbox = [];
     await bot.runDueJobs({ now: at(2026, 11, 12, 20, 35) });
@@ -228,7 +228,7 @@ test('Telegram bot', { skip }, async (t) => {
     await TelegramSettings.updateOne({ userId }, { $set: { documents: false, salary: false } });
     outbox = [];
     await bot.runDueJobs({ now: at(2026, 11, 14, 20, 30) });
-    assert.match(sent()[0].text, /ട്രിപ്പ് ഒന്നും ചേർത്തിട്ടില്ല/);
+    assert.match(sent()[0].text, /ട്രിപ്പ് ഒന്നും/);
     await TelegramSettings.updateOne({ userId }, { $set: { documents: true, salary: true } });
   });
 
@@ -265,8 +265,8 @@ test('Telegram bot', { skip }, async (t) => {
     const edits = sent('edit');
     assert.deepEqual(edits.map((e) => e.chatId).sort(), [OWNER, SON], 'both copies updated');
     // Stamped with the real time of the press, so any dd/MM.
-    assert.match(edits[0].text, /✅ <b>₹1,500 കൊടുത്തു<\/b> · \d\d\/\d\d .* · Owner$/);
-    assert.match(sent('answer')[0].text, /Girish-ന് ₹1,500 കൊടുത്തതായി രേഖപ്പെടുത്തി/);
+    assert.match(edits[0].text, /✅ <b>₹1,500 കൊടുത്തു<\/b>, കണക്കിൽ ചേർത്തു 👍\n\d\d\/\d\d .* · Owner$/);
+    assert.match(sent('answer')[0].text, /Girish-ന് ₹1,500 കൊടുത്തത് കണക്കിൽ ചേർത്തു/);
   });
 
   await t.test('the son pressing his old copy settles nothing again', async () => {
@@ -294,15 +294,15 @@ test('Telegram bot', { skip }, async (t) => {
     outbox = [];
     await bot.handleUpdate(message(SON, 'ശമ്പളം ബാക്കി', 'Son'));
     assert.ok(sent().every((m) => m.chatId === SON));
-    assert.ok(sent().some((m) => /Girish<\/b>: ₹300 ബാക്കി/.test(m.text)), 'the late trip is still owed');
+    assert.ok(sent().some((m) => /Girish-ന് ₹300<\/b> കൊടുക്കാനുണ്ട്/.test(m.text)), 'the late trip is still owed');
 
     outbox = [];
     await bot.handleUpdate(message(OWNER, 'രേഖകൾ'));
-    assert.match(sent()[0].text, /30 ദിവസത്തിനുള്ളിൽ/);
+    assert.match(sent()[0].text, /അടുത്ത 30 ദിവസത്തിൽ തീരുന്ന രേഖകൾ/);
 
     outbox = [];
     await bot.handleUpdate(message(OWNER, 'ഈ മാസം'));
-    assert.match(sent()[0].text, /\(ഇതുവരെ\)/);
+    assert.match(sent()[0].text, /ഈ മാസം ഇതുവരെ<\/b>/);
   });
 
   await t.test('renewing a document from its reminder', async () => {
@@ -316,13 +316,13 @@ test('Telegram bot', { skip }, async (t) => {
     // Press it: asked for the date.
     outbox = [];
     await bot.handleUpdate(press(OWNER, 50, insurance.callback_data));
-    assert.match(sent()[0].text, /KL-07-AB-1234 ഇൻഷുറൻസ്/);
+    assert.match(sent()[0].text, /KL-07-AB-1234-ന്റെ ഇൻഷുറൻസ്/);
     assert.equal(sent()[0].extra.reply_markup.force_reply, true);
 
     // A wrong date is explained, and it keeps waiting.
     outbox = [];
     await bot.handleUpdate(message(OWNER, '31/02/2027'));
-    assert.match(sent()[0].text, /തീയതി ഇല്ല/);
+    assert.match(sent()[0].text, /തീയതി ഇല്ലല്ലോ/);
 
     // A right one is repeated back, spelt out.
     outbox = [];
@@ -346,7 +346,7 @@ test('Telegram bot', { skip }, async (t) => {
     assert.equal(fmtDate(saved.insuranceExpiry), '18/11/2027');
     assert.match(sent('edit')[0].text, /18\/11\/2027 വരെ പുതുക്കി · Owner/);
     assert.ok(sent().some((m) => m.chatId === SON && /പുതുക്കി/.test(m.text)));
-    assert.equal(sent('answer')[0].text, 'പുതുക്കി');
+    assert.equal(sent('answer')[0].text, 'പുതുക്കി 👍');
     assert.equal((await TelegramLink.findOne({ chatId: OWNER })).pending, null);
 
     // The same button again: stale, nothing changes.
@@ -375,7 +375,7 @@ test('Telegram bot', { skip }, async (t) => {
     await bot.handleUpdate(press(OWNER, 61, tax.callback_data));
     outbox = [];
     await bot.handleUpdate(message(OWNER, 'ഈ മാസം'));
-    assert.match(sent()[0].text, /\(ഇതുവരെ\)/);
+    assert.match(sent()[0].text, /ഈ മാസം ഇതുവരെ<\/b>/);
     assert.equal((await TelegramLink.findOne({ chatId: OWNER })).pending, null);
 
     const unchanged = await Vehicle.findById(vehicle._id).setOptions({ excludeClassification: true }).lean();
@@ -394,10 +394,10 @@ test('Telegram bot', { skip }, async (t) => {
     assert.ok(bills[0].size > 1000, 'a real PDF');
 
     // October had one trip, Raju's, already paid.
-    assert.match(toOwner[1].text, /ഡ്രൈവർമാരുടെ ഒക്ടോബർ 2026 കണക്ക്<\/b> \(1\)/);
+    assert.match(toOwner[1].text, /ഡ്രൈവർമാരുടെ ഒക്ടോബർ 2026-ലെ കണക്ക്<\/b> \(1 പേർ\)/);
     const statement = toOwner[2];
-    assert.ok(statement.text.startsWith('🧾 <b>Raju</b> · ഒക്ടോബർ 2026'));
-    assert.ok(statement.text.includes('ബാക്കി: ഇല്ല ✅'));
+    assert.ok(statement.text.startsWith('🧾 <b>Raju</b> · ഒക്ടോബർ 2026-ലെ കണക്ക്'));
+    assert.ok(statement.text.includes('ബാക്കി ഒന്നുമില്ല ✅'));
     const whatsApp = statement.extra.reply_markup.inline_keyboard[0][0];
     assert.match(whatsApp.url, /^https:\/\/wa\.me\/919876500000\?text=/);
   });
@@ -421,7 +421,7 @@ test('Telegram bot', { skip }, async (t) => {
 
     outbox = [];
     assert.equal(await bot.removeLink(userId, status.links[0].id), true);
-    assert.match(sent()[0].text, /ഇനി സന്ദേശങ്ങൾ വരില്ല/);
+    assert.match(sent()[0].text, /ഇനി സന്ദേശങ്ങൾ അയക്കില്ല/);
     assert.equal((await bot.status(userId)).links.length, 0);
   });
 

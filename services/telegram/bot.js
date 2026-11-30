@@ -98,7 +98,7 @@ async function linkChat(code, message) {
   );
   await TelegramSettings.updateOne({ userId }, { $setOnInsert: { userId } }, { upsert: true });
 
-  await safeSend(chatId, fmt.WELCOME, { reply_markup: fmt.QUICK_KEYBOARD });
+  await safeSend(chatId, fmt.welcomeText(name), { reply_markup: fmt.QUICK_KEYBOARD });
   // Everyone already linked hears about a new member: a link sent to the
   // wrong person is noticed at once.
   if (others.length > 0) await sendToChats(others, fmt.newMemberText(name));
@@ -151,7 +151,7 @@ async function startRenewal(link, chatId, { field, vehicleId }) {
     .select('vehicleNumber')
     .setOptions({ excludeClassification: true })
     .lean();
-  if (!vehicle) return 'ഈ വാഹനം ഇപ്പോൾ ഇല്ല';
+  if (!vehicle) return 'ഈ വാഹനം ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
 
   await TelegramLink.updateOne({ _id: link._id }, {
     $set: {
@@ -182,7 +182,7 @@ async function renewalReply(link, chatId, text) {
     .lean();
   if (!vehicle) {
     await TelegramLink.updateOne({ _id: link._id }, { $set: { pending: null } });
-    return safeSend(chatId, 'ഈ വാഹനം ഇപ്പോൾ ഇല്ല.', { reply_markup: fmt.QUICK_KEYBOARD });
+    return safeSend(chatId, 'ഈ വാഹനം ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല.', { reply_markup: fmt.QUICK_KEYBOARD });
   }
 
   const parsed = fmt.parseExpiryDate(text, businessNow());
@@ -222,19 +222,19 @@ async function answerRenewal(link, query, { action, nonce }) {
     .lean();
   if (!vehicle) {
     await TelegramLink.updateOne({ _id: link._id }, { $set: { pending: null } });
-    await safeEdit(chatId, messageId, 'ഈ വാഹനം ഇപ്പോൾ ഇല്ല.');
+    await safeEdit(chatId, messageId, 'ഈ വാഹനം ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല.');
     return null;
   }
 
   if (action === 'change' || !pending.date) {
     await TelegramLink.updateOne({ _id: link._id }, { $set: { 'pending.date': null } });
-    await safeEdit(chatId, messageId, '✏️ ശരി, ശരിയായ തീയതി വീണ്ടും അയക്കുക.');
+    await safeEdit(chatId, messageId, '✏️ ശരി, ശരിയായ തീയതി ഒന്നുകൂടി അയച്ചോളൂ.');
     await askForDate(chatId, vehicle.vehicleNumber, pending.field);
     return null;
   }
 
   if (!Object.values(fmt.FIELD_CODES).includes(pending.field)) {
-    return 'ഇത് ഇപ്പോൾ ചെയ്യാനാവില്ല';
+    return 'ക്ഷമിക്കണം, ഇത് ഇപ്പോൾ നടക്കില്ല';
   }
 
   // Yes. Claimed by clearing the pending state, so a double tap saves once.
@@ -254,7 +254,7 @@ async function answerRenewal(link, query, { action, nonce }) {
   await safeEdit(chatId, messageId, done);
   const others = (await chatsOf(link.userId)).filter((c) => c.chatId !== chatId);
   if (others.length > 0) await sendToChats(others, done);
-  return 'പുതുക്കി';
+  return 'പുതുക്കി 👍';
 }
 
 // ------------------------------------------------------------------- salary
@@ -342,7 +342,7 @@ async function settleNotice(notice, by) {
   if (!claimed) {
     const current = await SalaryNotice.findById(notice._id).lean();
     await editAllCopies(current, settledTextFor(current));
-    return 'ഇത് നേരത്തെ രേഖപ്പെടുത്തി';
+    return 'ഇത് നേരത്തെ തന്നെ ചേർത്തിട്ടുണ്ട്';
   }
 
   try {
@@ -366,8 +366,8 @@ async function settleNotice(notice, by) {
     await editAllCopies(claimed, settledTextFor(claimed));
 
     return unpaid.length > 0
-      ? `${notice.driverName}-ന് ${fmt.money(amount)} കൊടുത്തതായി രേഖപ്പെടുത്തി`
-      : 'ഇത് നേരത്തെ ആപ്പിൽ രേഖപ്പെടുത്തിയിരുന്നു';
+      ? `${notice.driverName}-ന് ${fmt.money(amount)} കൊടുത്തത് കണക്കിൽ ചേർത്തു 👍`
+      : 'ഇത് നേരത്തെ ആപ്പിൽ ചേർത്തിരുന്നു';
   } catch (error) {
     // Let it be pressed again.
     await SalaryNotice.updateOne({ _id: notice._id }, { $set: { settledAt: null, settledBy: null } });
@@ -392,20 +392,20 @@ async function handleCallback(query) {
       return answer(reply || undefined);
     } catch (error) {
       console.error('Renewal failed:', error);
-      return answer('നടന്നില്ല. കുറച്ച് കഴിഞ്ഞ് വീണ്ടും ശ്രമിക്കുക.');
+      return answer('ക്ഷമിക്കണം, ഇപ്പോൾ നടന്നില്ല. ഒന്നുകൂടി ശ്രമിക്കാമോ?');
     }
   }
 
   const parsed = fmt.parsePayCallback(query.data);
-  if (!parsed || !link) return answer('ഇത് ഇപ്പോൾ ചെയ്യാനാവില്ല');
+  if (!parsed || !link) return answer('ക്ഷമിക്കണം, ഇത് ഇപ്പോൾ നടക്കില്ല');
 
   const notice = await SalaryNotice.findOne({ _id: parsed.noticeId, userId: link.userId }).lean();
   if (!notice) {
-    return answer('ഈ സന്ദേശം പഴയതാണ്. "ശമ്പളം ബാക്കി" അമർത്തി പുതിയത് എടുക്കുക.');
+    return answer('ഈ സന്ദേശം പഴയതാണ്. "ശമ്പളം ബാക്കി" അമർത്തിയാൽ പുതിയത് കിട്ടും.');
   }
   if (notice.settledAt) {
     await safeEdit(chatId, messageId, settledTextFor(notice));
-    return answer('ഇത് നേരത്തെ രേഖപ്പെടുത്തി');
+    return answer('ഇത് നേരത്തെ തന്നെ ചേർത്തിട്ടുണ്ട്');
   }
 
   if (parsed.action === 'ask') {
@@ -423,7 +423,7 @@ async function handleCallback(query) {
     return answer(await settleNotice(notice, fmt.chatName(query.from)));
   } catch (error) {
     console.error('Salary settle failed:', error);
-    return answer('രേഖപ്പെടുത്താനായില്ല. കുറച്ച് കഴിഞ്ഞ് വീണ്ടും അമർത്തുക.');
+    return answer('ക്ഷമിക്കണം, ചേർക്കാനായില്ല. ഒന്നുകൂടി അമർത്താമോ?');
   }
 }
 
@@ -531,7 +531,11 @@ async function handleMessage(message) {
   if (!link) {
     return safeSend(chatId, fmt.NOT_LINKED, { reply_markup: { remove_keyboard: true } });
   }
-  if (start) return safeSend(chatId, fmt.WELCOME, { reply_markup: fmt.QUICK_KEYBOARD });
+  if (start) {
+    return safeSend(chatId, fmt.welcomeText(fmt.chatName(message.from || message.chat)), {
+      reply_markup: fmt.QUICK_KEYBOARD
+    });
+  }
 
   if (text === '/stop') {
     await TelegramLink.deleteOne({ chatId });
