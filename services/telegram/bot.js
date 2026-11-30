@@ -516,19 +516,26 @@ async function handleMessage(message) {
     return safeSend(chatId, fmt.UNLINKED, { reply_markup: { remove_keyboard: true } });
   }
 
-  const isButton = Object.values(fmt.BUTTONS).includes(text) || text.startsWith('/');
+  const oldButton = fmt.OLD_BUTTONS[text];
+  const isButton = Object.values(fmt.BUTTONS).includes(text) || Boolean(oldButton) || text.startsWith('/');
   if (!isButton && renewWaiting(link)) return renewalReply(link, chatId, text);
   if (!isButton && entry.flowAlive(link.flow)) return entry.handleText(link, chatId, text);
   // A quick button while a renewal or an entry waits: he moved on, so drop it.
   await dropUnfinished(link);
 
   const B = fmt.BUTTONS;
+  if (text === B.menu || text === '/menu') {
+    return safeSend(chatId, ef.MENU_TEXT, { reply_markup: ef.menuKeyboard() });
+  }
+  if (oldButton) {
+    // Answer it, then swap his keyboard for the new one.
+    await menuItem(link, chatId, oldButton);
+    return safeSend(chatId, fmt.KEYBOARD_CHANGED, { reply_markup: fmt.QUICK_KEYBOARD });
+  }
   const item = {
-    [B.addTrip]: 'trip', [B.addExpense]: 'expense', [B.search]: 'search',
+    [B.addTrip]: 'trip', [B.addExpense]: 'expense',
     [B.month]: 'month', '/month': 'month',
-    [B.salary]: 'salary', '/salary': 'salary',
-    [B.documents]: 'documents', '/documents': 'documents',
-    [B.recent]: 'recent', [B.bill]: 'bill', [B.driver]: 'driver'
+    '/salary': 'salary', '/documents': 'documents'
   }[text];
   if (item) return menuItem(link, chatId, item);
   // "hi", or anything else: say hello and show what can be done.

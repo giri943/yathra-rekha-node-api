@@ -17,28 +17,47 @@ const DOCUMENTS = {
   pollutionDate: 'പൊള്യൂഷൻ'
 };
 
-/** The reply-keyboard buttons, always at the bottom of the chat. */
+/**
+ * The reply-keyboard buttons, always at the bottom of the chat: only the
+ * daily things, as four big buttons. Everything else is in the menu.
+ */
 const BUTTONS = {
   addTrip: '➕ ട്രിപ്പ്',
   addExpense: '➕ ചെലവ്',
-  search: '🔎 തിരയുക',
-  month: 'ഈ മാസം',
-  salary: 'ശമ്പളം ബാക്കി',
-  documents: 'രേഖകൾ',
-  recent: '📋 അടുത്തിടെ',
-  bill: '📄 ബിൽ',
-  driver: '👤 ഡ്രൈവർ'
+  month: '📊 ഈ മാസം',
+  menu: '☰ മെനു'
+};
+
+/**
+ * The nine buttons of the old keyboard, by the menu item each opened. A phone
+ * keeps showing an old keyboard until the bot sends a new one, so a tap on
+ * one still works (and brings the new keyboard).
+ */
+const OLD_BUTTONS = {
+  '🔎 തിരയുക': 'search',
+  'ഈ മാസം': 'month',
+  'ശമ്പളം ബാക്കി': 'salary',
+  'രേഖകൾ': 'documents',
+  '📋 അടുത്തിടെ': 'recent',
+  '📄 ബിൽ': 'bill',
+  '👤 ഡ്രൈവർ': 'driver'
 };
 
 const QUICK_KEYBOARD = {
   keyboard: [
-    [{ text: BUTTONS.addTrip }, { text: BUTTONS.addExpense }, { text: BUTTONS.search }],
-    [{ text: BUTTONS.month }, { text: BUTTONS.salary }, { text: BUTTONS.documents }],
-    [{ text: BUTTONS.recent }, { text: BUTTONS.bill }, { text: BUTTONS.driver }]
+    [{ text: BUTTONS.addTrip }, { text: BUTTONS.addExpense }],
+    [{ text: BUTTONS.month }, { text: BUTTONS.menu }]
   ],
   resize_keyboard: true,
-  is_persistent: true
+  is_persistent: true,
+  input_field_placeholder: 'ബട്ടൺ അമർത്തൂ, അല്ലെങ്കിൽ hi അയക്കൂ'
 };
+
+/** Sent once with the new keyboard, after a tap on an old button. */
+const KEYBOARD_CHANGED = [
+  '👇 താഴെയുള്ള ബട്ടണുകൾ ലളിതമാക്കി: ട്രിപ്പ്, ചെലവ്, ഈ മാസം.',
+  'ബാക്കിയെല്ലാം (ശമ്പളം, രേഖകൾ, ബിൽ, ഡ്രൈവർ, തിരയൽ…) <b>☰ മെനു</b>-വിൽ ഉണ്ട്.'
+].join('\n');
 
 /** Most trips listed in one salary message; Telegram caps a message at 4096. */
 const MAX_TRIP_LINES = 20;
@@ -712,7 +731,8 @@ function welcomeText(name) {
     '• മാസം 1-ന്: കഴിഞ്ഞ മാസത്തെ റിപ്പോർട്ടും കരാർ ബില്ലുകളും',
     '',
     'ട്രിപ്പും ചെലവും ഇവിടെ നിന്നുതന്നെ ചേർക്കാം, ബില്ലും ഡ്രൈവറുടെ കണക്കും ചോദിക്കാം.',
-    'താഴെയുള്ള ബട്ടണുകൾ അമർത്തൂ, അല്ലെങ്കിൽ "hi" അയച്ചാൽ എല്ലാം ഒരുമിച്ച് കാണിക്കാം.'
+    'ട്രിപ്പും ചെലവും ചേർക്കാനും ഈ മാസത്തെ കണക്കിനും താഴെയുള്ള ബട്ടണുകൾ.',
+    'ശമ്പളം, രേഖകൾ, ബിൽ, ഡ്രൈവർ തുടങ്ങി ബാക്കിയെല്ലാം <b>☰ മെനു</b>-വിൽ.'
   ].join('\n');
 }
 
@@ -751,7 +771,9 @@ module.exports = {
   items,
   hint,
   BUTTONS,
+  OLD_BUTTONS,
   QUICK_KEYBOARD,
+  KEYBOARD_CHANGED,
   MAX_TRIP_LINES,
   escapeHtml,
   money,
