@@ -188,9 +188,9 @@ test('Telegram bot', { skip }, async (t) => {
 
     await bot.runDueJobs({ now: at(2026, 11, 12, 9, 0) });
     assert.deepEqual(sent().map((m) => m.chatId).sort(), [OWNER, SON]);
-    assert.match(sent()[0].text, /🔴 <b>KL-07-AB-1234<\/b>-ന്റെ ടാക്സ്\n2 ദിവസം മുമ്പ് തീർന്നു/);
+    assert.match(sent()[0].text, /🔴 <b>തീർന്നുപോയവ<\/b> \(1\)\n<blockquote><b>KL-07-AB-1234<\/b>-ന്റെ ടാക്സ്\n2 ദിവസം മുമ്പ് തീർന്നു/);
     assert.match(sent()[0].text, /🟠 <b>KL-07-AB-1234<\/b>-ന്റെ ഇൻഷുറൻസ്\n5 ദിവസത്തിൽ തീരും/);
-    assert.ok(sent()[0].text.includes('📄 <b>തീരാറായ കരാറുകൾ</b>'));
+    assert.ok(sent()[0].text.includes('📄 <b>തീരാറായ കരാറുകൾ</b> (1)'));
     assert.ok(sent()[0].text.includes('<b>Hospital run</b>\n7 ദിവസത്തിൽ തീരും (19/11/2026)'));
     assert.ok(!sent()[0].text.includes('ABC School'), 'a contract far from its end is not mentioned');
 
@@ -307,7 +307,10 @@ test('Telegram bot', { skip }, async (t) => {
 
     outbox = [];
     await bot.handleUpdate(message(OWNER, 'രേഖകൾ'));
-    assert.match(sent()[0].text, /അടുത്ത 30 ദിവസത്തിൽ തീരുന്ന രേഖകൾ/);
+    // Run on the real date: both test documents expired in November 2026,
+    // so they are listed as expired, and nothing as coming up.
+    assert.match(sent()[0].text, /^🚗 <b>വാഹന രേഖകൾ<\/b>\n\n🔴 <b>തീർന്നുപോയവ<\/b> \(2\)/);
+    assert.doesNotMatch(sent()[0].text, /അടുത്ത 30 ദിവസത്തിൽ തീരുന്നവ/);
 
     outbox = [];
     await bot.handleUpdate(message(OWNER, 'ഈ മാസം'));
