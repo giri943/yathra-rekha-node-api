@@ -1,4 +1,6 @@
 require('dotenv').config();
+// Before anything opens a connection: see utils/network.js.
+require('./utils/network').configureOutboundNetwork();
 const mongoose = require('mongoose');
 const { createApp } = require('./app');
 

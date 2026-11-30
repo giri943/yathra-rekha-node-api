@@ -5,7 +5,30 @@
 // network error must not leak the token.
 
 const API = 'https://api.telegram.org';
-const fetchFn = globalThis.fetch || require('node-fetch');
+// Looked up per call, so a test can stand in for it.
+const fetchFn = (...args) => (globalThis.fetch || require('node-fetch'))(...args);
+
+/**
+ * Failures to connect at all: nothing reached Telegram, so trying again
+ * can't send a message twice. (A reset or timeout after connecting could
+ * have, and is not retried.)
+ */
+const CONNECT_FAILURES = new Set([
+  'ETIMEDOUT', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ENOTFOUND', 'EAI_AGAIN',
+  'UND_ERR_CONNECT_TIMEOUT'
+]);
+const RETRY_AFTER_MS = 1000;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function failedToConnect(error) {
+  const cause = (error && error.cause) || error || {};
+  if (CONNECT_FAILURES.has(cause.code)) {
+    // A timeout once connected (a slow answer) is not a connect failure.
+    return cause.code !== 'ETIMEDOUT' || cause.syscall === 'connect' || Array.isArray(cause.errors) ||
+      /connect/i.test(cause.message || '') || !cause.message;
+  }
+  return false;
+}
 
 // Trimmed: a token pasted into a dashboard with a trailing space or newline
 // would otherwise make every request URL invalid.
@@ -46,10 +69,16 @@ class TelegramError extends Error {
 function networkReason(error) {
   const cause = (error && error.cause) || error || {};
   const code = cause.code || error.code || error.name || 'unknown';
-  const detail = String(cause.message || error.message || '')
+  // Every address tried ends up in an AggregateError with no message of its
+  // own: name each attempt ("connect ETIMEDOUT 149.154.167.220:443") instead
+  // of the bare "fetch failed".
+  const inner = Array.isArray(cause.errors) && cause.errors.length
+    ? cause.errors.map((e) => e.message || e.code).join('; ')
+    : '';
+  const detail = String(inner || cause.message || error.message || '')
     .split(token()).join('<token>')
     .replace(/https?:\/\/\S+/g, '<url>')
-    .slice(0, 160);
+    .slice(0, 200);
   return detail && detail !== code ? `${code}: ${detail}` : code;
 }
 
@@ -60,10 +89,18 @@ async function request(method, init) {
       'TELEGRAM_BOT_TOKEN is malformed (check for quotes, spaces or a missing part)');
   }
   let response;
-  try {
-    response = await fetchFn(`${API}/bot${token()}/${method}`, init);
-  } catch (error) {
-    throw new TelegramError(method, 0, `network error (${networkReason(error)})`);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      response = await fetchFn(`${API}/bot${token()}/${method}`, init);
+      break;
+    } catch (error) {
+      if (attempt === 0 && failedToConnect(error)) {
+        console.warn(`Telegram ${method}: could not connect (${networkReason(error)}); trying once more`);
+        await sleep(RETRY_AFTER_MS);
+        continue;
+      }
+      throw new TelegramError(method, 0, `network error (${networkReason(error)})`);
+    }
   }
   const data = await response.json().catch(() => ({}));
   if (!data.ok) throw new TelegramError(method, response.status, data.description);
