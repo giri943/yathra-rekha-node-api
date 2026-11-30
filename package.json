@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Backend for Yathra Rekha vehicle management app",
   "main": "server.js",
+  "engines": {
+    "node": ">=24.22.3 <25"
+  },
   "scripts": {
     "start": "NODE_ENV=production node server.js",
     "dev": "nodemon server.js",
