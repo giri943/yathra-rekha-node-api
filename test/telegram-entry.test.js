@@ -169,8 +169,8 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     assert.ok(sent()[0].extra.reply_markup.keyboard.flat().some((b) => b.text === '➕ ട്രിപ്പ്'));
     const menu = sent()[1].extra.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
     assert.deepEqual(menu, [
-      'm:trip', 'm:expense', 'm:recent', 'm:search', 'm:bill', 'm:driver',
-      'm:month', 'm:expenses', 'm:salary', 'm:documents'
+      'm:trip', 'm:expense', 'm:month', 'm:vehicles', 'm:salary', 'm:documents',
+      'm:expenses', 'm:bill', 'm:driver', 'm:recent', 'm:search'
     ]);
   });
 
@@ -358,7 +358,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
 
   await t.test('cancel, a quick button, an old button, and typing at a button step', async () => {
     await say('➕ ട്രിപ്പ്');
-    await say('hello');
+    await say('Fathima');
     assert.match(lastSent().text, /ബട്ടണുകളിൽ ഒന്ന് അമർത്തൂ/);
     await tap('റദ്ദാക്കുക');
     assert.equal(await flowOf(), null);

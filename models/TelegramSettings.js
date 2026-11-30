@@ -15,11 +15,15 @@ const telegramSettingsSchema = new mongoose.Schema({
   salary: { type: Boolean, default: true },
   monthly: { type: Boolean, default: true },
   evening: { type: Boolean, default: true },
+  weekly: { type: Boolean, default: true },  // Sunday evening summary
+  service: { type: Boolean, default: true }, // service-by-km reminder
   sent: {
     documents: { type: String, default: null }, // "2026-11-12"
     salary: { type: String, default: null },    // "2026-11-12"
     monthly: { type: String, default: null },   // "2026-11"
-    evening: { type: String, default: null }    // "2026-11-12"
+    evening: { type: String, default: null },   // "2026-11-12"
+    weekly: { type: String, default: null },    // the Sunday, "2026-11-29"
+    service: { type: String, default: null }    // "2026-11-12"
   }
 }, {
   timestamps: true

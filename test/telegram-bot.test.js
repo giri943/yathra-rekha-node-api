@@ -430,9 +430,14 @@ test('Telegram bot', { skip }, async (t) => {
     assert.match(bills[0].filename, /^bill-ABC School-2026-10\.pdf$/);
     assert.ok(bills[0].size > 1000, 'a real PDF');
 
+    // Then the month vehicle by vehicle, with a button for each.
+    assert.match(toOwner[1].text, /^🚙 <b>വാഹനങ്ങൾ · ഒക്ടോബർ 2026<\/b>/);
+    assert.match(toOwner[1].text, /<b>KL-07-AB-1234<\/b> · 👍 ലാഭം ₹600\n1 ട്രിപ്പ്/);
+    assert.match(toOwner[1].extra.reply_markup.inline_keyboard[0][0].callback_data, /^vv:[a-f0-9]{24}:202610$/);
+
     // October had one trip, Raju's, already paid.
-    assert.match(toOwner[1].text, /ഡ്രൈവർമാരുടെ ഒക്ടോബർ 2026-ലെ കണക്ക്<\/b> \(1 പേർ\)/);
-    const statement = toOwner[2];
+    assert.match(toOwner[2].text, /ഡ്രൈവർമാരുടെ ഒക്ടോബർ 2026-ലെ കണക്ക്<\/b> \(1 പേർ\)/);
+    const statement = toOwner[3];
     assert.ok(statement.text.startsWith('🧾 <b>Raju</b> · ഒക്ടോബർ 2026-ലെ കണക്ക്'));
     assert.ok(statement.text.includes('ബാക്കി ഒന്നുമില്ല ✅'));
     const whatsApp = statement.extra.reply_markup.inline_keyboard[0][0];
@@ -451,10 +456,14 @@ test('Telegram bot', { skip }, async (t) => {
     let status = await bot.status(userId);
     assert.equal(status.available, true);
     assert.equal(status.links.length, 1);
-    assert.deepEqual(status.settings, { documents: false, salary: true, monthly: true, evening: true });
+    assert.deepEqual(status.settings, {
+      documents: false, salary: true, monthly: true, evening: true, weekly: true, service: true
+    });
 
-    status = await bot.updateSettings(userId, { documents: true, salary: 'yes', evening: false });
-    assert.deepEqual(status.settings, { documents: true, salary: true, monthly: true, evening: false });
+    status = await bot.updateSettings(userId, { documents: true, salary: 'yes', evening: false, service: false });
+    assert.deepEqual(status.settings, {
+      documents: true, salary: true, monthly: true, evening: false, weekly: true, service: false
+    });
 
     outbox = [];
     assert.equal(await bot.removeLink(userId, status.links[0].id), true);
