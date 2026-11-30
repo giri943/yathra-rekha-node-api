@@ -2,6 +2,7 @@ const express = require('express');
 const { serverError, pageAndLimit } = require('../utils/requestGuards');
 const router = express.Router();
 const Vehicle = require('../models/Vehicle');
+const VehicleService = require('../models/VehicleService');
 const auth = require('../middleware/auth');
 
 const DUPLICATE_NUMBER = 'ഈ നമ്പറിൽ ഒരു വാഹനം ഇതിനകം ഉണ്ട്';
@@ -164,6 +165,8 @@ router.delete('/:id', auth, async (req, res) => {
     if (!vehicle) {
       return res.status(404).json({ message: 'Vehicle not found' });
     }
+    // Its service record (Telegram's service-by-km) has nothing left to track.
+    await VehicleService.deleteMany({ userId: req.user.id, vehicleId: vehicle._id });
 
     res.json({ message: 'Vehicle deleted successfully' });
   } catch (error) {

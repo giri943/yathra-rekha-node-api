@@ -122,10 +122,11 @@ const isSkipWord = (text) => /^(skip|ഒഴിവാക്കുക|ഇല്ല
 
 const MENU_ITEMS = [
   ['➕ ട്രിപ്പ് ചേർക്കുക', 'trip'], ['➕ ചെലവ് ചേർക്കുക', 'expense'],
-  ['📋 അടുത്തിടെ', 'recent'], ['🔎 തിരയുക', 'search'],
-  ['📄 ബിൽ', 'bill'], ['👤 ഡ്രൈവർ', 'driver'],
-  ['📊 ഈ മാസം', 'month'], ['🧾 ചെലവുകൾ', 'expenses'],
-  ['💰 ശമ്പളം ബാക്കി', 'salary'], ['🚗 രേഖകൾ', 'documents']
+  ['📊 ഈ മാസം', 'month'], ['🚙 വാഹനങ്ങൾ', 'vehicles'],
+  ['💰 ശമ്പളം ബാക്കി', 'salary'], ['📑 രേഖകൾ', 'documents'],
+  ['🧾 ചെലവുകൾ', 'expenses'], ['📄 ബിൽ', 'bill'],
+  ['👤 ഡ്രൈവർ', 'driver'], ['📋 അടുത്തിടെ', 'recent'],
+  ['🔎 തിരയുക', 'search']
 ];
 
 const greetingText = (name) =>
