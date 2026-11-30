@@ -1,4 +1,5 @@
 const express = require('express');
+const { serverError, pageAndLimit, foreignReference } = require('../utils/requestGuards');
 const router = express.Router();
 const Contract = require('../models/Contract');
 const Vehicle = require('../models/Vehicle');
@@ -8,9 +9,7 @@ const { businessNow } = require('../utils/clock');
 // Get contracts page data (contracts + vehicles) in single call
 router.get('/', auth, async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 10;
-    const offset = (page - 1) * limit;
+    const { page, limit, offset } = pageAndLimit(req.query, 10);
     const active = req.query.active === 'true';
     const vehicleId = req.query.vehicleId;
     const status = req.query.status;
@@ -62,7 +61,7 @@ router.get('/', auth, async (req, res) => {
       }
     });
   } catch (error) {
-    res.status(500).json({ message: 'Server error', error: error.message });
+    serverError(res, error, req);
   }
 });
 
@@ -70,7 +69,12 @@ router.get('/', auth, async (req, res) => {
 router.post('/', auth, async (req, res) => {
   try {
     const { contractName, rate, vehicleId, averageDistance, contractEndDate, contactPhone } = req.body;
-    
+
+    // The vehicle must be this account's: a contract is shown with its
+    // vehicle populated, which would reveal another owner's vehicle.
+    const foreign = await foreignReference(req.user.id, [[Vehicle, vehicleId]]);
+    if (foreign) return res.status(400).json({ message: foreign });
+
     const contract = new Contract({
       contractName,
       rate,
@@ -85,7 +89,7 @@ router.post('/', auth, async (req, res) => {
     const populatedContract = await Contract.findById(contract._id).populate('vehicleId');
     res.status(201).json(populatedContract);
   } catch (error) {
-    res.status(400).json({ message: 'Error creating contract', error: error.message });
+    res.status(400).json({ message: 'Error creating contract' });
   }
 });
 
@@ -93,7 +97,10 @@ router.post('/', auth, async (req, res) => {
 router.put('/:id', auth, async (req, res) => {
   try {
     const { contractName, rate, vehicleId, averageDistance, contractEndDate, contactPhone } = req.body;
-    
+
+    const foreign = await foreignReference(req.user.id, [[Vehicle, vehicleId]]);
+    if (foreign) return res.status(400).json({ message: foreign });
+
     const contract = await Contract.findOneAndUpdate(
       { _id: req.params.id, userId: req.user.id },
       { contractName, rate, vehicleId, averageDistance, contractEndDate, contactPhone },
@@ -106,7 +113,7 @@ router.put('/:id', auth, async (req, res) => {
 
     res.json(contract);
   } catch (error) {
-    res.status(400).json({ message: 'Error updating contract', error: error.message });
+    res.status(400).json({ message: 'Error updating contract' });
   }
 });
 
@@ -121,7 +128,7 @@ router.delete('/:id', auth, async (req, res) => {
 
     res.json({ message: 'Contract deleted successfully' });
   } catch (error) {
-    res.status(400).json({ message: 'Error deleting contract', error: error.message });
+    res.status(400).json({ message: 'Error deleting contract' });
   }
 });
 

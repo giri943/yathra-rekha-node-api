@@ -1,4 +1,5 @@
 const express = require('express');
+const { serverError } = require('../utils/requestGuards');
 const router = express.Router();
 const VehicleClassification = require('../models/VehicleClassification');
 const authenticateToken = require('../middleware/auth');
@@ -30,7 +31,7 @@ router.get('/', authenticateToken, async (req, res) => {
     res.json(grouped);
   } catch (error) {
     console.error('Get classifications error:', error);
-    res.status(500).json({ message: error.message });
+    serverError(res, error, req);
   }
 });
 
@@ -48,7 +49,7 @@ router.get('/category/:category', authenticateToken, async (req, res) => {
     res.json(classifications);
   } catch (error) {
     console.error('Get category classifications error:', error);
-    res.status(500).json({ message: error.message });
+    serverError(res, error, req);
   }
 });
 
@@ -62,7 +63,7 @@ router.get('/:id', authenticateToken, async (req, res) => {
     res.json(classification);
   } catch (error) {
     console.error('Get classification error:', error);
-    res.status(500).json({ message: error.message });
+    serverError(res, error, req);
   }
 });
 

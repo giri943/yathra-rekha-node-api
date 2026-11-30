@@ -264,7 +264,8 @@ test('Telegram bot', { skip }, async (t) => {
 
     const edits = sent('edit');
     assert.deepEqual(edits.map((e) => e.chatId).sort(), [OWNER, SON], 'both copies updated');
-    assert.match(edits[0].text, /✅ <b>₹1,500 കൊടുത്തു<\/b> · 12\/11 .* · Owner$/);
+    // Stamped with the real time of the press, so any dd/MM.
+    assert.match(edits[0].text, /✅ <b>₹1,500 കൊടുത്തു<\/b> · \d\d\/\d\d .* · Owner$/);
     assert.match(sent('answer')[0].text, /Girish-ന് ₹1,500 കൊടുത്തതായി രേഖപ്പെടുത്തി/);
   });
 

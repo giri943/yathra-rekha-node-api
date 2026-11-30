@@ -30,11 +30,12 @@ router.post('/webhook', (req, res) => {
 
 // ------------------------------------------------ called by the scheduler
 
-// cron-job.org calls this around 9 AM and 7 PM (Kerala). The key goes in an
-// "x-cron-key" header (or ?key= where headers can't be set). Answered at once:
-// the scheduler gives up after 30 seconds, and the work carries on.
+// The GitHub workflow (.github/workflows/telegram-run.yml, started by
+// cron-job.org) calls this at 9 AM, 7 PM and 8:30 PM (Kerala). The key goes
+// only in the "x-cron-key" header: a ?key= in the URL would end up in proxy
+// and access logs. Answered at once; the work carries on.
 router.all('/run', (req, res) => {
-  const key = req.get('x-cron-key') || req.query.key;
+  const key = req.get('x-cron-key');
   if (!sameSecret(key, process.env.CRON_SECRET)) return res.sendStatus(401);
   if (!api.isConfigured()) return res.status(503).json({ message: 'Telegram bot not configured' });
   res.status(202).json({ started: true });

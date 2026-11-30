@@ -1,4 +1,5 @@
 const express = require('express');
+const { serverError } = require('../utils/requestGuards');
 const router = express.Router();
 const PDFDocument = require('pdfkit');
 const { buildContractBill } = require('../services/contractBill');
@@ -14,7 +15,7 @@ router.get('/dashboard', authenticateToken, async (req, res) => {
     res.json(await buildDashboard(req.user.id, req.query));
   } catch (error) {
     console.error('Dashboard error:', error);
-    res.status(500).json({ message: error.message });
+    serverError(res, error, req);
   }
 });
 
@@ -93,7 +94,7 @@ router.get('/contract-billing/:contractId', authenticateToken, async (req, res) 
 
   } catch (error) {
     console.error('PDF generation error:', error);
-    res.status(500).json({ message: 'Error generating PDF', error: error.message });
+    serverError(res, error, req);
   }
 });
 

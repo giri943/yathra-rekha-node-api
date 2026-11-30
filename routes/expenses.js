@@ -1,4 +1,7 @@
 const express = require('express');
+const {
+  serverError, pageAndLimit, withoutProtected, foreignReference
+} = require('../utils/requestGuards');
 const router = express.Router();
 const Expense = require('../models/Expense');
 const Vehicle = require('../models/Vehicle');
@@ -41,8 +44,7 @@ router.get('/', auth, async (req, res) => {
       ];
     }
 
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 50;
+    const { page, limit } = pageAndLimit(req.query, 50);
 
     const [expenses, total, sums] = await Promise.all([
       Expense.find(filter)
@@ -67,17 +69,20 @@ router.get('/', auth, async (req, res) => {
       }
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    serverError(res, error, req);
   }
 });
 
 router.post('/', auth, async (req, res) => {
   try {
-    const data = { ...req.body, userId: req.user.id };
+    const data = { ...withoutProtected(req.body), userId: req.user.id };
 
     // An empty string from the form is not a valid ObjectId; drop it so the
     // expense is simply recorded against no particular vehicle.
     if (!data.vehicleId) delete data.vehicleId;
+
+    const foreign = await foreignReference(req.user.id, [[Vehicle, data.vehicleId]]);
+    if (foreign) return res.status(400).json({ message: foreign });
 
     const expense = new Expense(data);
     const saved = await expense.save();
@@ -93,8 +98,13 @@ router.post('/', auth, async (req, res) => {
 
 router.put('/:id', auth, async (req, res) => {
   try {
-    const data = { ...req.body };
+    // Without this, a body with "userId" moved the expense into another
+    // account (and $set/$unset keys reached MongoDB as operators).
+    const data = withoutProtected(req.body);
     if (!data.vehicleId) data.vehicleId = null;
+
+    const foreign = await foreignReference(req.user.id, [[Vehicle, data.vehicleId]]);
+    if (foreign) return res.status(400).json({ message: foreign });
 
     const expense = await Expense.findOneAndUpdate(
       { _id: req.params.id, userId: req.user.id },
@@ -123,7 +133,7 @@ router.delete('/:id', auth, async (req, res) => {
     }
     res.json({ message: 'ചെലവ് നീക്കം ചെയ്തു' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    serverError(res, error, req);
   }
 });
 
