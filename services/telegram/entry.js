@@ -14,6 +14,7 @@
 // app's own formulas.
 
 const crypto = require('crypto');
+const mongoose = require('mongoose');
 const api = require('./api');
 const ef = require('./entryFormat');
 const { escapeHtml, date: fmtDate } = require('./format');
@@ -32,6 +33,13 @@ const { containsRegex, vehicleIdsMatching } = require('../../utils/search');
 
 /** An unfinished entry is dropped after this long without an answer. */
 const FLOW_MINUTES = 60;
+
+/**
+ * Costs that may belong to the business rather than a vehicle (tools, an
+ * accountant). Insurance and tax are always one vehicle's; fuel is one
+ * vehicle's, or a can shared between several.
+ */
+const BUSINESS_COSTS = ['maintenance', 'spareParts', 'other'];
 
 const TRIP_POPULATE = [
   { path: 'contractId', select: 'contractName' },
@@ -133,8 +141,15 @@ async function ask(link, chatId) {
         await endFlow(link);
         return safeSend(chatId, ef.NO_VEHICLES);
       }
-      return showPrompt(link, chatId, ef.vehiclePrompt(nonce, vehicles, { allowNone: flow.kind === 'expense' }));
+      const isExpense = flow.kind === 'expense';
+      return showPrompt(link, chatId, ef.vehiclePrompt(nonce, vehicles, {
+        forExpense: isExpense,
+        allowNone: isExpense && BUSINESS_COSTS.includes(data.category),
+        allowShare: isExpense && data.category === 'fuel'
+      }));
     }
+    case 'shareVehicles':
+      return showPrompt(link, chatId, ef.sharePrompt(nonce, await vehiclesOf(userId), data.shared || []));
     case 'driver':
       return showPrompt(link, chatId, ef.driverPrompt(nonce, await driversOf(userId)));
     case 'driverName':
@@ -218,8 +233,26 @@ async function summaryOf(link) {
   const vehicle = data.vehicleId ? await findOwned(Vehicle, link.userId, data.vehicleId) : null;
   return ef.expenseSummary(nonce, data, {
     vehicleNumber: vehicle?.vehicleNumber || null,
+    shares: await sharesOf(link, data),
     date: dayFrom(data.date)
   }, today());
+}
+
+/** A shared can's equal shares, with each vehicle's number; null otherwise. */
+async function sharesOf(link, data) {
+  if (!Array.isArray(data.shared) || data.shared.length < 2) return null;
+  const vehicles = await Vehicle.find({ _id: { $in: data.shared }, userId: link.userId })
+    .select('vehicleNumber')
+    .setOptions({ excludeClassification: true })
+    .lean();
+  const byId = new Map(vehicles.map((v) => [String(v._id), v]));
+  const ids = data.shared.filter((id) => byId.has(id));
+  if (ids.length < 2) return null;
+  return ef.splitShares(data.amount, data.quantity || null, ids.length).map((share, i) => ({
+    ...share,
+    vehicleId: ids[i],
+    vehicleNumber: byId.get(ids[i]).vehicleNumber
+  }));
 }
 
 /** The summary message without its buttons, for when it is left behind. */
@@ -495,16 +528,43 @@ async function handleFlowButton(link, query, { nonce, action, arg }) {
       return goTo(link, chatId, 'driver');
     }
     case 'vehicle:veh': {
-      if (arg === 'none' && flow.kind === 'expense') {
+      if (arg === 'none') {
+        if (flow.kind !== 'expense' || !BUSINESS_COSTS.includes(data.category)) return ef.STALE;
         data.vehicleId = null;
         await record('🚗 വാഹനം', 'ഒരു വാഹനത്തിനുമല്ല');
         return goTo(link, chatId, 'date');
+      }
+      if (arg === 'share') {
+        if (flow.kind !== 'expense' || data.category !== 'fuel') return ef.STALE;
+        data.vehicleId = null;
+        data.shared = [];
+        await record('🚗 വാഹനം', 'പല വാഹനങ്ങൾക്ക് (കാനിൽ)');
+        return goTo(link, chatId, 'shareVehicles');
       }
       const vehicle = await findOwned(Vehicle, link.userId, arg);
       if (!vehicle) return 'ഈ വാഹനം ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
       data.vehicleId = String(vehicle._id);
       await record('🚗 വാഹനം', vehicle.vehicleNumber);
       return goTo(link, chatId, flow.kind === 'trip' ? 'driver' : 'date');
+    }
+    case 'shareVehicles:tog': {
+      const vehicles = await vehiclesOf(link.userId);
+      if (!vehicles.some((v) => String(v._id) === arg)) return 'ഈ വാഹനം ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
+      const shared = data.shared || [];
+      data.shared = shared.includes(arg) ? shared.filter((id) => id !== arg) : [...shared, arg];
+      await saveFlow(link, flow);
+      const { text, keyboard } = ef.sharePrompt(flow.nonce, vehicles, data.shared);
+      await safeEdit(chatId, messageId, text, { reply_markup: keyboard });
+      return null;
+    }
+    case 'shareVehicles:done': {
+      const vehicles = await vehiclesOf(link.userId);
+      // Only vehicles still there, in the order they are listed.
+      const chosen = vehicles.filter((v) => (data.shared || []).includes(String(v._id)));
+      if (chosen.length < 2) return 'കുറഞ്ഞത് 2 വാഹനങ്ങൾ തിരഞ്ഞെടുക്കൂ';
+      data.shared = chosen.map((v) => String(v._id));
+      await record('🛢️ വീതിക്കുന്നത്', chosen.map((v) => v.vehicleNumber).join(', '));
+      return goTo(link, chatId, 'date');
     }
     case 'driver:drv': {
       if (arg === 'new') {
@@ -585,7 +645,7 @@ async function handleFlowButton(link, query, { nonce, action, arg }) {
       const next = { fare: 'fare', dis: 'discount', sal: 'salary', note: 'note', odo: 'odometer' }[arg];
       if (!next || (next === 'discount' && data.type !== 'savari')) return ef.STALE;
       if ((next === 'fare' || next === 'discount' || next === 'salary') && flow.kind !== 'trip') return ef.STALE;
-      if (next === 'odometer' && flow.kind !== 'expense') return ef.STALE;
+      if (next === 'odometer' && (flow.kind !== 'expense' || Array.isArray(data.shared))) return ef.STALE;
       await closePrompt(chatId, flow, await summaryText(link));
       if (next === 'fare') data.fareKnown = true;
       return goTo(link, chatId, next);
@@ -660,18 +720,44 @@ async function saveExpense(link, chatId, messageId, nonce) {
   if (!flow) return ef.STALE;
   const data = flow.data;
   try {
+    const base = {
+      category: data.category,
+      expenseDate: dayFrom(data.date),
+      userId: link.userId
+    };
+
+    // A can shared between vehicles: one expense per vehicle, equal shares,
+    // tied together so undo and delete take the whole can.
+    const shares = await sharesOf(link, data);
+    if (shares) {
+      const splitGroup = new mongoose.Types.ObjectId();
+      const notes = [ef.shareNote(data.amount, shares.length), data.notes].filter(Boolean).join('\n');
+      const saved = await Expense.insertMany(shares.map((share) => ({
+        ...base,
+        amount: share.amount,
+        vehicleId: share.vehicleId,
+        ...(share.litres ? { quantity: share.litres } : {}),
+        notes,
+        splitGroup
+      })));
+      link.flow = null;
+      await safeEdit(chatId, messageId, ef.expenseSavedText(saved[0], {
+        total: data.amount, sharedBetween: saved.length
+      }), { reply_markup: ef.undoKeyboard('e', saved[0]._id) });
+      return 'ചേർത്തു 👍';
+    }
+
+    if (Array.isArray(data.shared)) throw new Error('shared vehicles no longer exist');
     if (data.vehicleId && !(await findOwned(Vehicle, link.userId, data.vehicleId))) {
       throw new Error('vehicle no longer exists');
     }
     const expense = await Expense.create({
-      category: data.category,
+      ...base,
       amount: data.amount,
-      expenseDate: dayFrom(data.date),
       ...(data.vehicleId ? { vehicleId: data.vehicleId } : {}),
       ...(data.quantity ? { quantity: data.quantity } : {}),
       ...(data.odometer ? { odometer: data.odometer } : {}),
-      ...(data.notes ? { notes: data.notes } : {}),
-      userId: link.userId
+      ...(data.notes ? { notes: data.notes } : {})
     });
     link.flow = null;
     await safeEdit(chatId, messageId, ef.expenseSavedText(expense), {
@@ -695,14 +781,33 @@ async function undo(link, query, { what, id }) {
     await safeEdit(chatId, messageId, what === 't' ? ef.GONE_TRIP : ef.GONE_EXPENSE);
     return null;
   }
+  const group = what === 'e' ? await shareGroup(link, item) : null;
   const age = Date.now() - item._id.getTimestamp().getTime();
   if (age > ef.UNDO_MINUTES * 60 * 1000) {
-    await safeEdit(chatId, messageId, what === 't' ? ef.tripSavedText(item) : ef.expenseSavedText(item));
+    await safeEdit(chatId, messageId, what === 't'
+      ? ef.tripSavedText(item)
+      : ef.expenseSavedText(item, group ? { total: group.total, sharedBetween: group.count } : {}));
     return ef.UNDO_TOO_LATE;
   }
-  await Model.deleteOne({ _id: item._id, userId: link.userId });
+  await Model.deleteMany(sameEntry(link, item));
   await safeEdit(chatId, messageId, what === 't' ? ef.UNDONE_TRIP : ef.UNDONE_EXPENSE);
   return 'പിൻവലിച്ചു';
+}
+
+/** The filter for an entry: a shared can's every share, else just the one. */
+const sameEntry = (link, item) => (item.splitGroup
+  ? { userId: link.userId, splitGroup: item.splitGroup }
+  : { _id: item._id, userId: link.userId });
+
+/** How many shares a can was split into and its total; null if not split. */
+async function shareGroup(link, expense) {
+  if (!expense.splitGroup) return null;
+  const shares = await Expense.find({ userId: link.userId, splitGroup: expense.splitGroup })
+    .select('amount').lean();
+  return {
+    count: shares.length,
+    total: Math.round(shares.reduce((sum, e) => sum + e.amount, 0) * 100) / 100
+  };
 }
 
 // ------------------------------------------------------------ recent lists
@@ -807,14 +912,17 @@ async function askDelete(link, query, { what, id }) {
   const Model = what === 't' ? Trip : Expense;
   const item = await Model.findOne({ _id: id, userId: link.userId }).lean();
   if (!item) return what === 't' ? ef.GONE_TRIP : ef.GONE_EXPENSE;
-  const { text, keyboard } = ef.deleteQuestion(what, item);
+  const group = what === 'e' ? await shareGroup(link, item) : null;
+  const { text, keyboard } = ef.deleteQuestion(what, item, { group });
   await safeSend(query.message.chat.id, text, { reply_markup: keyboard });
   return null;
 }
 
 async function confirmDelete(link, query, { what, id }) {
   const Model = what === 't' ? Trip : Expense;
-  const deleted = await Model.findOneAndDelete({ _id: id, userId: link.userId });
+  const item = await Model.findOne({ _id: id, userId: link.userId }).lean().catch(() => null);
+  const result = item ? await Model.deleteMany(sameEntry(link, item)) : { deletedCount: 0 };
+  const deleted = result.deletedCount > 0;
   const text = !deleted
     ? (what === 't' ? ef.GONE_TRIP : ef.GONE_EXPENSE)
     : (what === 't' ? ef.DELETED_TRIP : ef.DELETED_EXPENSE);

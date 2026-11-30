@@ -71,6 +71,24 @@ test('every button fits Telegram\'s 64 bytes', () => {
   for (const data of longest) assert.ok(Buffer.byteLength(data) <= 64, data);
 });
 
+test('a shared can splits into equal shares that add up exactly', () => {
+  const amounts = (shares) => shares.map((s) => s.amount);
+  const litres = (shares) => shares.map((s) => s.litres);
+  const sum = (list) => Math.round(list.reduce((a, b) => a + b, 0) * 100) / 100;
+
+  const three = ef.splitShares(4000, 40, 3);
+  assert.deepEqual(amounts(three), [1334, 1333, 1333], 'whole rupees, the odd rupee to the first');
+  assert.deepEqual(litres(three), [13.34, 13.33, 13.33]);
+  assert.equal(sum(amounts(three)), 4000);
+  assert.equal(sum(litres(three)), 40);
+
+  assert.deepEqual(amounts(ef.splitShares(3000, null, 2)), [1500, 1500]);
+  assert.deepEqual(litres(ef.splitShares(3000, null, 2)), [null, null], 'no litres entered, none made up');
+
+  const paise = ef.splitShares(1000.5, null, 3);
+  assert.equal(sum(amounts(paise)), 1000.5, 'paise kept when the bill has them');
+});
+
 test('the HTML check catches what Telegram would refuse', () => {
   assert.doesNotThrow(() => checkTelegramHtml('<b>a</b>\n<blockquote expandable><i>b</i> &amp; c</blockquote>'));
   assert.throws(() => checkTelegramHtml('<b>open'), /Unclosed/);
