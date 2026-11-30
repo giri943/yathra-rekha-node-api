@@ -95,6 +95,12 @@ function findButton(label, chatId = OWNER) {
   throw new Error(`No button "${label}" on screen`);
 }
 
+/** Opens ☰ മെനു and taps [label] on it, as he does for anything not at the bottom. */
+async function menu(label, chatId = OWNER) {
+  await say('☰ മെനു', chatId);
+  return tap(label, chatId);
+}
+
 async function tap(label, chatId = OWNER) {
   const { messageId, button } = findButton(label, chatId);
   assert.ok(button.callback_data, `"${label}" is a link, not a button`);
@@ -359,7 +365,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
 
     await say('➕ ട്രിപ്പ്');
     const oldPrompt = findButton('സവാരി');
-    await say('ഈ മാസം');
+    await say('📊 ഈ മാസം');
     assert.equal(await flowOf(), null, 'a quick button drops the entry');
 
     await say('➕ ട്രിപ്പ്');
@@ -495,7 +501,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
 
   await t.test('recent: newest first, open one, call and WhatsApp, delete with a warning', async () => {
     outbox = [];
-    await say('📋 അടുത്തിടെ');
+    await menu('📋 അടുത്തിടെ');
     const list = lastSent();
     assert.match(list.text, /അടുത്തിടെയുള്ള ട്രിപ്പുകൾ/);
     const lines = list.text.match(/<b>\d+\.<\/b>[^\n]*/g);
@@ -536,7 +542,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
       startKm: 1, endKm: 2, distance: 1, tripDate: new Date(2026, 0, 1 + i), userId
     })));
     outbox = [];
-    await say('📋 അടുത്തിടെ');
+    await menu('📋 അടുത്തിടെ');
     const listId = lastSent().message_id;
     await tap('പഴയവ');
     assert.match(shownText(listId), /\(11–/, 'the same message shows the next page');
@@ -547,18 +553,18 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
 
   await t.test('search finds trips and expenses; nothing found says so', async () => {
     outbox = [];
-    await say('🔎 തിരയുക');
+    await menu('🔎 തിരയുക');
     await say('abc school');
     assert.match(lastSent().text, /ട്രിപ്പുകൾ/);
     assert.match(lastSent().text, /ABC School/);
 
-    await say('🔎 തിരയുക');
+    await menu('🔎 തിരയുക');
     await say('ഇന്ധനം');
     assert.match(lastSent().text, /ചെലവുകൾ/);
     await tap('1');
     assert.match(lastSent().text, /ഇന്ധനം: ₹2,000/);
 
-    await say('🔎 തിരയുക');
+    await menu('🔎 തിരയുക');
     await say('zzzz');
     assert.match(lastSent().text, /ഒന്നും കണ്ടില്ല/);
   });
@@ -574,7 +580,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
 
   await t.test('a bill on demand: contract, month, language, PDF', async () => {
     outbox = [];
-    await say('📄 ബിൽ');
+    await menu('📄 ബിൽ');
     const pickerId = lastSent().message_id;
     await tap('ABC School');
     assert.match(shownText(pickerId), /ഏത് മാസത്തെ ബിൽ/);
@@ -590,7 +596,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
 
   await t.test('a month without trips has no bill', async () => {
     outbox = [];
-    await say('📄 ബിൽ');
+    await menu('📄 ബിൽ');
     const pickerId = lastSent().message_id;
     await tap('ABC School');
     const monthButtons = screen.get(pickerId).markup.inline_keyboard.flat();
@@ -602,7 +608,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
 
   await t.test('a driver\'s summary, last trips, and marking paid', async () => {
     outbox = [];
-    await say('👤 ഡ്രൈവർ');
+    await menu('👤 ഡ്രൈവർ');
     const pickerId = lastSent().message_id;
     await tap('Girish');
     const summary = shownText(pickerId);

@@ -29,7 +29,8 @@ const Trip = require('../models/Trip');
 const Vehicle = require('../models/Vehicle');
 const Contract = require('../models/Contract');
 const Driver = require('../models/Driver');
-const { date: fmtDate } = require('../services/telegram/format');
+const fmt = require('../services/telegram/format');
+const { date: fmtDate } = fmt;
 const User = require('../models/User');
 const TelegramLink = require('../models/TelegramLink');
 const SalaryNotice = require('../models/SalaryNotice');
@@ -313,8 +314,32 @@ test('Telegram bot', { skip }, async (t) => {
     assert.doesNotMatch(sent()[0].text, /അടുത്ത 30 ദിവസത്തിൽ തീരുന്നവ/);
 
     outbox = [];
-    await bot.handleUpdate(message(OWNER, 'ഈ മാസം'));
+    await bot.handleUpdate(message(OWNER, '📊 ഈ മാസം'));
     assert.match(sent()[0].text, /ഈ മാസം ഇതുവരെ<\/b>/);
+    assert.equal(sent().length, 1);
+  });
+
+  await t.test('four big buttons at the bottom; the rest is in the menu', async () => {
+    const rows = fmt.QUICK_KEYBOARD.keyboard.map((row) => row.map((b) => b.text));
+    assert.deepEqual(rows, [['➕ ട്രിപ്പ്', '➕ ചെലവ്'], ['📊 ഈ മാസം', '☰ മെനു']]);
+
+    outbox = [];
+    await bot.handleUpdate(message(OWNER, '☰ മെനു'));
+    assert.equal(sent().length, 1, 'just the menu, no greeting');
+    const items = sent()[0].extra.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+    for (const item of ['salary', 'documents', 'bill', 'driver', 'search', 'recent', 'expenses']) {
+      assert.ok(items.includes(`m:${item}`), item);
+    }
+  });
+
+  await t.test('a button of the old keyboard still works, and brings the new keyboard', async () => {
+    outbox = [];
+    await bot.handleUpdate(message(OWNER, 'ശമ്പളം ബാക്കി'));
+    const last = sent().at(-1);
+    assert.ok(sent().length >= 2);
+    assert.match(sent()[0].text, /കൊടുക്കാനുണ്ട്/, 'answered as before');
+    assert.match(last.text, /ലളിതമാക്കി/);
+    assert.deepEqual(last.extra.reply_markup, fmt.QUICK_KEYBOARD);
   });
 
   await t.test('renewing a document from its reminder', async () => {
