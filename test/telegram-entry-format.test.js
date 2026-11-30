@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const ef = require('../services/telegram/entryFormat');
+const { checkTelegramHtml } = require('./telegramHtml');
 
 const at = (y, m, d) => new Date(y, m - 1, d, 10, 0);
 
@@ -68,4 +69,14 @@ test('every button fits Telegram\'s 64 bytes', () => {
     `f:ab12cd34:con:${id}`, `dy:t:${id}`, `b:${id}:202611:ml`, `d:${id}:t`, 'f:ab12cd34:cat:maintenance'
   ];
   for (const data of longest) assert.ok(Buffer.byteLength(data) <= 64, data);
+});
+
+test('the HTML check catches what Telegram would refuse', () => {
+  assert.doesNotThrow(() => checkTelegramHtml('<b>a</b>\n<blockquote expandable><i>b</i> &amp; c</blockquote>'));
+  assert.throws(() => checkTelegramHtml('<b>open'), /Unclosed/);
+  assert.throws(() => checkTelegramHtml('<b><i>x</b></i>'), /closes/);
+  assert.throws(() => checkTelegramHtml('<blockquote><blockquote>x</blockquote></blockquote>'), /inside a quote/);
+  assert.throws(() => checkTelegramHtml('<div>x</div>'), /not allowed/);
+  assert.throws(() => checkTelegramHtml('a < b'), /Unescaped/);
+  assert.throws(() => checkTelegramHtml('Tom & Jerry'), /Unescaped "&"/);
 });

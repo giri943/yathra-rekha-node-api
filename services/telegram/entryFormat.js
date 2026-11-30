@@ -12,7 +12,9 @@
 //   b:<contract>[:<yyyymm>[:ml|en]]  bill: contract, month, language
 //   d:<driver>[:t|p]             driver: summary, last trips, pay
 
-const { escapeHtml, money, date, dayMonth, monthYear, whatsAppNumber, MONTHS } = require('./format');
+const {
+  escapeHtml, money, date, dayMonth, monthYear, whatsAppNumber, MONTHS, quote, items, hint
+} = require('./format');
 
 const CATEGORIES = {
   fuel: 'ഇന്ധനം',
@@ -269,33 +271,37 @@ function resultLine(amount) {
 function tripSummary(nonce, draft, view, today) {
   const m = view.money;
   const isSavari = draft.type === 'savari';
+  const kind = `${TYPE_WORDS[draft.type]}${view.contractName ? ` · ${escapeHtml(view.contractName)}` : ''}`;
+
+  const breakdown = isSavari && !draft.fareManual ? savariBreakdown(m.distance, view.rates) : null;
+  const money1 = [`💵 നിരക്ക്: <b>${money(m.fullFare)}</b>`];
+  if (breakdown) money1.push(hint(breakdown));
+  if (m.discountAmount > 0) {
+    money1.push(`🏷️ കിഴിവ് ${km(m.discountPercent)}%: −${money(m.discountAmount)}`);
+    money1.push(`💵 വാങ്ങേണ്ടത്: <b>${money(m.chargedFare)}</b>`);
+  }
+  money1.push(`🧑‍✈️ ഡ്രൈവർക്ക്: <b>${money(m.salary)}</b>${draft.salaryManual ? ' (മാറ്റിയത്)' : ' (25%)'}`);
+  if (m.excessCost > 0) {
+    money1.push(`⛽ അധിക ${km(m.excessKm)} കി.മീ × ${money(view.rates.operationalCostPerKm)} = ${money(m.excessCost)} ചെലവ്`);
+  }
+  money1.push('', resultLine(m.ownerTakeHome));
+
   const lines = [
     '🧾 <b>ട്രിപ്പ് ഒന്ന് നോക്കൂ</b>',
+    hint(`${kind} · ${dayWords(view.date, today)}`),
     '',
-    `${TYPE_WORDS[draft.type]}${view.contractName ? ` · ${escapeHtml(view.contractName)}` : ''}`,
-    `📅 ${dayWords(view.date, today)}`,
-    `🚗 ${escapeHtml(view.vehicleNumber)}`,
-    `👤 ${escapeHtml(draft.clientName)}${draft.clientMobile ? ` · ${phoneText(draft.clientMobile)}` : ''}`,
-    `🧑‍✈️ ${escapeHtml(view.driverName)}`
+    quote([
+      `🚗 ${escapeHtml(view.vehicleNumber)}`,
+      `👤 ${escapeHtml(draft.clientName)}${draft.clientMobile ? ` · ${phoneText(draft.clientMobile)}` : ''}`,
+      `🧑‍✈️ ${escapeHtml(view.driverName)}`,
+      m.distance != null ? `📏 ${km(draft.startKm)} → ${km(draft.endKm)} (<b>${km(m.distance)} കി.മീ</b>)` : null
+    ]),
+    quote(money1),
+    draft.salaryPaid ? '✅ ഡ്രൈവർക്ക് ശമ്പളം കൊടുത്തു' : '⏳ ഡ്രൈവർക്ക് ശമ്പളം കൊടുത്തിട്ടില്ല',
+    ...(draft.notes ? [`📝 ${escapeHtml(draft.notes)}`] : []),
+    '',
+    hint('എല്ലാം ശരിയാണെങ്കിൽ "സേവ് ചെയ്യുക" അമർത്തൂ. മാറ്റാനുണ്ടെങ്കിൽ താഴെയുള്ള ബട്ടണുകൾ.')
   ];
-  if (m.distance != null) {
-    lines.push(`📏 ${km(draft.startKm)} → ${km(draft.endKm)} (<b>${km(m.distance)} കി.മീ</b>)`);
-  }
-  lines.push('');
-  lines.push(`💵 നിരക്ക്: <b>${money(m.fullFare)}</b>`);
-  const breakdown = isSavari && !draft.fareManual ? savariBreakdown(m.distance, view.rates) : null;
-  if (breakdown) lines.push(`   (${breakdown})`);
-  if (m.discountAmount > 0) {
-    lines.push(`🏷️ കിഴിവ് ${km(m.discountPercent)}%: −${money(m.discountAmount)} → വാങ്ങേണ്ടത് <b>${money(m.chargedFare)}</b>`);
-  }
-  lines.push(`🧑‍✈️ ഡ്രൈവർക്ക്: <b>${money(m.salary)}</b>${draft.salaryManual ? ' (മാറ്റിയത്)' : ' (25%)'}`);
-  if (m.excessCost > 0) {
-    lines.push(`⛽ അധിക ${km(m.excessKm)} കി.മീ × ${money(view.rates.operationalCostPerKm)} = ${money(m.excessCost)} ചെലവ്`);
-  }
-  lines.push(resultLine(m.ownerTakeHome));
-  lines.push(draft.salaryPaid ? '✅ ഡ്രൈവർക്ക് ശമ്പളം കൊടുത്തു' : '⏳ ഡ്രൈവർക്ക് ശമ്പളം കൊടുത്തിട്ടില്ല');
-  if (draft.notes) lines.push(`📝 ${escapeHtml(draft.notes)}`);
-  lines.push('', 'എല്ലാം ശരിയാണെങ്കിൽ <b>സേവ് ചെയ്യുക</b> അമർത്തൂ. മാറ്റാനുണ്ടെങ്കിൽ താഴെയുള്ള ബട്ടണുകൾ.');
 
   const keyboard = {
     inline_keyboard: [
@@ -317,15 +323,17 @@ function tripSummary(nonce, draft, view, today) {
 function expenseSummary(nonce, draft, view, today) {
   const lines = [
     '🧾 <b>ചെലവ് ഒന്ന് നോക്കൂ</b>',
+    hint(dayWords(view.date, today)),
     '',
-    `${CATEGORY_ICONS[draft.category]} ${CATEGORIES[draft.category]}: <b>${money(draft.amount)}</b>`,
-    `📅 ${dayWords(view.date, today)}`,
-    `🚗 ${view.vehicleNumber ? escapeHtml(view.vehicleNumber) : 'ഒരു വാഹനത്തിനുമല്ല'}`
+    quote([
+      `${CATEGORY_ICONS[draft.category]} ${CATEGORIES[draft.category]}: <b>${money(draft.amount)}</b>`,
+      `🚗 ${view.vehicleNumber ? escapeHtml(view.vehicleNumber) : 'ഒരു വാഹനത്തിനുമല്ല'}`,
+      draft.quantity ? `⛽ ${km(draft.quantity)} ലിറ്റർ (ലിറ്ററിന് ${money(draft.amount / draft.quantity)})` : null,
+      draft.odometer ? `🔢 മീറ്റർ: ${km(draft.odometer)} കി.മീ` : null,
+      draft.notes ? `📝 ${escapeHtml(draft.notes)}` : null
+    ]),
+    hint('എല്ലാം ശരിയാണെങ്കിൽ "സേവ് ചെയ്യുക" അമർത്തൂ.')
   ];
-  if (draft.quantity) lines.push(`⛽ ${km(draft.quantity)} ലിറ്റർ (ലിറ്ററിന് ${money(draft.amount / draft.quantity)})`);
-  if (draft.odometer) lines.push(`🔢 മീറ്റർ: ${km(draft.odometer)} കി.മീ`);
-  if (draft.notes) lines.push(`📝 ${escapeHtml(draft.notes)}`);
-  lines.push('', 'എല്ലാം ശരിയാണെങ്കിൽ <b>സേവ് ചെയ്യുക</b> അമർത്തൂ.');
   return {
     text: lines.join('\n'),
     keyboard: {
@@ -368,19 +376,28 @@ const SAVE_FAILED = 'ക്ഷമിക്കണം, സേവ് ചെയ്�
 
 const PAGE = 10;
 
-function tripListLine(trip, n) {
+/** Two lines: number, who and the amount; then when and the detail. */
+function tripListLine(trip, n, { owedMark = false } = {}) {
+  const kind = TYPE_WORDS[trip.tripType] || '';
   const who = trip.driverName ? ` · ${escapeHtml(trip.driverName)}` : '';
-  return `${n}. ${dayMonth(new Date(trip.tripDate))} · ${escapeHtml(trip.clientName)} · ${money(trip.tripRate)}${who}`;
+  const owed = owedMark && !trip.driverSalaryPaid ? ' ⏳' : '';
+  return `<b>${n}.</b> ${escapeHtml(trip.clientName)} → <b>${money(trip.tripRate)}</b>${owed}\n` +
+    `${dayMonth(new Date(trip.tripDate))} · ${kind}${who}`;
 }
 
 function expenseListLine(expense, n) {
-  const vehicle = expense.vehicleId?.vehicleNumber ? ` · ${escapeHtml(expense.vehicleId.vehicleNumber)}` : '';
-  return `${n}. ${dayMonth(new Date(expense.expenseDate))} · ${CATEGORIES[expense.category] || ''} · ${money(expense.amount)}${vehicle}`;
+  const vehicle = expense.vehicleId?.vehicleNumber
+    ? escapeHtml(expense.vehicleId.vehicleNumber)
+    : 'ഒരു വാഹനത്തിനുമല്ല';
+  return `<b>${n}.</b> ${CATEGORY_ICONS[expense.category] || ''} ${CATEGORIES[expense.category] || ''} → <b>${money(expense.amount)}</b>\n` +
+    `${dayMonth(new Date(expense.expenseDate))} · ${vehicle}`;
 }
 
 /** Number buttons opening each listed item, five to a row. */
-const openButtons = (items, what, from = 1) =>
-  rows(items.map((item, i) => button(String(from + i), `o:${what}:${item._id}`)), 5);
+const openButtons = (list, what, from = 1) =>
+  rows(list.map((item, i) => button(String(from + i), `o:${what}:${item._id}`)), 5);
+
+const OPEN_HINT = hint('വിശദമായി കാണാനും ഡിലീറ്റ് ചെയ്യാനും നമ്പർ അമർത്തൂ.');
 
 function recentTrips(trips, page, hasMore) {
   if (trips.length === 0 && page === 0) {
@@ -396,10 +413,8 @@ function recentTrips(trips, page, hasMore) {
   return {
     text: [
       `📋 <b>അടുത്തിടെയുള്ള ട്രിപ്പുകൾ</b>${page > 0 ? ` (${from}–${from + trips.length - 1})` : ''}`,
-      '',
-      ...trips.map((t, i) => tripListLine(t, from + i)),
-      '',
-      'വിശദമായി കാണാനും ഡിലീറ്റ് ചെയ്യാനും നമ്പർ അമർത്തൂ.'
+      quote([items(trips.map((t, i) => tripListLine(t, from + i)))]),
+      OPEN_HINT
     ].join('\n'),
     keyboard: {
       inline_keyboard: [
@@ -425,10 +440,8 @@ function recentExpenses(expenses, page, hasMore) {
   return {
     text: [
       `🧾 <b>അടുത്തിടെയുള്ള ചെലവുകൾ</b>${page > 0 ? ` (${from}–${from + expenses.length - 1})` : ''}`,
-      '',
-      ...expenses.map((e, i) => expenseListLine(e, from + i)),
-      '',
-      'വിശദമായി കാണാനും ഡിലീറ്റ് ചെയ്യാനും നമ്പർ അമർത്തൂ.'
+      quote([items(expenses.map((e, i) => expenseListLine(e, from + i)))]),
+      OPEN_HINT
     ].join('\n'),
     keyboard: {
       inline_keyboard: [
@@ -443,22 +456,21 @@ function recentExpenses(expenses, page, hasMore) {
 function searchResults(query, trips, expenses, { moreTrips = false } = {}) {
   if (trips.length === 0 && expenses.length === 0) {
     return {
-      text: `🔎 "<b>${escapeHtml(query)}</b>" എന്ന് ഒന്നും കണ്ടില്ല. വേറൊരു വാക്ക് വെച്ച് നോക്കാമോ?`,
+      text: `🔎 "<b>${escapeHtml(query)}</b>" എന്ന് ഒന്നും കണ്ടില്ല.\n\n${hint('വേറൊരു വാക്ക് വെച്ച് നോക്കാമോ?')}`,
       keyboard: { inline_keyboard: [[button('🔎 വീണ്ടും തിരയുക', 'm:search')]] }
     };
   }
-  const lines = [`🔎 "<b>${escapeHtml(query)}</b>"`, ''];
+  const lines = [`🔎 <b>"${escapeHtml(query)}"</b>`, ''];
   if (trips.length) {
     lines.push(`🚕 <b>ട്രിപ്പുകൾ</b>${moreTrips ? ` (പുതിയ ${trips.length} എണ്ണം)` : ''}`);
-    trips.forEach((t, i) => lines.push(tripListLine(t, i + 1)));
+    lines.push(quote([items(trips.map((t, i) => tripListLine(t, i + 1)))]));
   }
   if (expenses.length) {
-    if (trips.length) lines.push('');
     lines.push('🧾 <b>ചെലവുകൾ</b>');
-    expenses.forEach((e, i) => lines.push(expenseListLine(e, trips.length + i + 1)));
+    lines.push(quote([items(expenses.map((e, i) => expenseListLine(e, trips.length + i + 1)))]));
   }
-  lines.push('', 'വിശദമായി കാണാൻ നമ്പർ അമർത്തൂ.');
-  if (moreTrips) lines.push('ഇനിയും ഉണ്ട്; കൂടുതൽ കൃത്യമായി തിരഞ്ഞാൽ കുറച്ചുകൂടി ചുരുങ്ങും.');
+  lines.push(hint('വിശദമായി കാണാൻ നമ്പർ അമർത്തൂ.'));
+  if (moreTrips) lines.push(hint('ഇനിയും ഉണ്ട്; കൂടുതൽ കൃത്യമായി തിരഞ്ഞാൽ കുറച്ചുകൂടി ചുരുങ്ങും.'));
   return {
     text: lines.join('\n'),
     keyboard: {
@@ -474,28 +486,37 @@ function searchResults(query, trips, expenses, { moreTrips = false } = {}) {
 
 function tripDetails(trip, { driverPhone = null } = {}) {
   const contractName = trip.contractId?.contractName;
-  const lines = [
-    `🚕 <b>${TYPE_WORDS[trip.tripType] || 'ട്രിപ്പ്'}${contractName ? ` · ${escapeHtml(contractName)}` : ''}</b>`,
-    `📅 ${date(new Date(trip.tripDate))}`,
-    `🚗 ${escapeHtml(trip.vehicleId?.vehicleNumber || 'വാഹനം കാണുന്നില്ല')}`,
-    `👤 ${escapeHtml(trip.clientName)}${trip.clientMobile ? ` · ${phoneText(trip.clientMobile)}` : ''}`,
-    `🧑‍✈️ ${escapeHtml(trip.driverName)}${driverPhone ? ` · ${phoneText(driverPhone)}` : ''}`
-  ];
-  if (trip.distance) {
-    lines.push(trip.startKm != null && trip.endKm != null
-      ? `📏 ${km(trip.startKm)} → ${km(trip.endKm)} (${km(trip.distance)} കി.മീ)`
-      : `📏 ${km(trip.distance)} കി.മീ`);
-  }
-  lines.push('');
+  const title = `${TYPE_WORDS[trip.tripType] || 'ട്രിപ്പ്'}${contractName ? ` · ${escapeHtml(contractName)}` : ''}`;
+
+  const figures = [];
   if (trip.fareBeforeDiscount) {
-    lines.push(`💵 നിരക്ക് ${money(trip.fareBeforeDiscount)}, കിഴിവ് ${km(trip.discountPercent)}% → <b>${money(trip.tripRate)}</b>`);
+    figures.push(`💵 നിരക്ക്: ${money(trip.fareBeforeDiscount)}`);
+    figures.push(`🏷️ കിഴിവ് ${km(trip.discountPercent)}%: −${money(trip.fareBeforeDiscount - trip.tripRate)}`);
+    figures.push(`💵 വാങ്ങിയത്: <b>${money(trip.tripRate)}</b>`);
   } else {
-    lines.push(`💵 നിരക്ക്: <b>${money(trip.tripRate)}</b>`);
+    figures.push(`💵 നിരക്ക്: <b>${money(trip.tripRate)}</b>`);
   }
-  lines.push(`🧑‍✈️ ഡ്രൈവർക്ക്: ${money(trip.driverSalary)} · ${trip.driverSalaryPaid ? 'കൊടുത്തു ✅' : 'കൊടുക്കാനുണ്ട് ⏳'}`);
-  if (trip.excessCost > 0) lines.push(`⛽ അധിക ${km(trip.excessKm)} കി.മീ: ${money(trip.excessCost)} ചെലവ്`);
-  lines.push(resultLine(trip.ownerTakeHome));
-  if (trip.notes) lines.push(`📝 ${escapeHtml(trip.notes)}`);
+  figures.push(`🧑‍✈️ ഡ്രൈവർക്ക്: ${money(trip.driverSalary)} · ${trip.driverSalaryPaid ? 'കൊടുത്തു ✅' : 'കൊടുക്കാനുണ്ട് ⏳'}`);
+  if (trip.excessCost > 0) figures.push(`⛽ അധിക ${km(trip.excessKm)} കി.മീ: ${money(trip.excessCost)} ചെലവ്`);
+  figures.push('', resultLine(trip.ownerTakeHome));
+
+  const lines = [
+    `🚕 <b>${title}</b>`,
+    hint(date(new Date(trip.tripDate))),
+    '',
+    quote([
+      `🚗 ${escapeHtml(trip.vehicleId?.vehicleNumber || 'വാഹനം കാണുന്നില്ല')}`,
+      `👤 ${escapeHtml(trip.clientName)}${trip.clientMobile ? ` · ${phoneText(trip.clientMobile)}` : ''}`,
+      `🧑‍✈️ ${escapeHtml(trip.driverName)}${driverPhone ? ` · ${phoneText(driverPhone)}` : ''}`,
+      trip.distance
+        ? (trip.startKm != null && trip.endKm != null
+          ? `📏 ${km(trip.startKm)} → ${km(trip.endKm)} (${km(trip.distance)} കി.മീ)`
+          : `📏 ${km(trip.distance)} കി.മീ`)
+        : null
+    ]),
+    quote(figures),
+    ...(trip.notes ? [`📝 ${escapeHtml(trip.notes)}`] : [])
+  ];
 
   const contact = [
     waButton(`💬 ${trip.clientName}`, trip.clientMobile),
@@ -515,12 +536,15 @@ function tripDetails(trip, { driverPhone = null } = {}) {
 function expenseDetails(expense) {
   const lines = [
     `${CATEGORY_ICONS[expense.category] || '🧾'} <b>${CATEGORIES[expense.category] || 'ചെലവ്'}: ${money(expense.amount)}</b>`,
-    `📅 ${date(new Date(expense.expenseDate))}`,
-    `🚗 ${expense.vehicleId?.vehicleNumber ? escapeHtml(expense.vehicleId.vehicleNumber) : 'ഒരു വാഹനത്തിനുമല്ല'}`
+    hint(date(new Date(expense.expenseDate))),
+    '',
+    quote([
+      `🚗 ${expense.vehicleId?.vehicleNumber ? escapeHtml(expense.vehicleId.vehicleNumber) : 'ഒരു വാഹനത്തിനുമല്ല'}`,
+      expense.quantity ? `⛽ ${km(expense.quantity)} ലിറ്റർ (ലിറ്ററിന് ${money(expense.amount / expense.quantity)})` : null,
+      expense.odometer ? `🔢 മീറ്റർ: ${km(expense.odometer)} കി.മീ` : null,
+      expense.notes ? `📝 ${escapeHtml(expense.notes)}` : null
+    ])
   ];
-  if (expense.quantity) lines.push(`⛽ ${km(expense.quantity)} ലിറ്റർ`);
-  if (expense.odometer) lines.push(`🔢 മീറ്റർ: ${km(expense.odometer)} കി.മീ`);
-  if (expense.notes) lines.push(`📝 ${escapeHtml(expense.notes)}`);
   return {
     text: lines.join('\n'),
     keyboard: { inline_keyboard: [[button('🗑️ ഡിലീറ്റ് ചെയ്യുക', `dl:e:${expense._id}`)]] }
@@ -609,33 +633,34 @@ const billSent = (contractName, year, month) =>
  */
 function expenseMonthText(summary, { canGoBack = true } = {}) {
   const { year, month, isCurrent } = summary;
-  const lines = [`🧾 <b>ചെലവുകൾ · ${monthYear(year, month)}</b>${isCurrent ? ' (ഇതുവരെ)' : ''}`, ''];
+  const lines = [`🧾 <b>ചെലവുകൾ · ${monthYear(year, month)}</b>${isCurrent ? ' (ഇതുവരെ)' : ''}`];
 
   if (summary.count === 0) {
-    lines.push(isCurrent ? 'ഈ മാസം ചെലവുകൾ ഒന്നും ചേർത്തിട്ടില്ല.' : 'ആ മാസം ചെലവുകൾ ഒന്നും ചേർത്തിട്ടില്ല.');
+    lines.push('', isCurrent ? 'ഈ മാസം ചെലവുകൾ ഒന്നും ചേർത്തിട്ടില്ല.' : 'ആ മാസം ചെലവുകൾ ഒന്നും ചേർത്തിട്ടില്ല.');
   } else {
-    lines.push(`ആകെ <b>${money(summary.total)}</b> (${summary.count} ചെലവ്)`, '', '<b>എന്തിനൊക്കെ</b>');
-    for (const c of summary.categories) {
-      let line = `${CATEGORY_ICONS[c.category] || '🧾'} ${CATEGORIES[c.category] || c.category}: ${money(c.amount)}`;
-      if (c.category === 'fuel' && c.litres > 0) {
-        line += ` · ${km(c.litres)} ലിറ്റർ, ലിറ്ററിന് ${money(c.litreAmount / c.litres)}`;
-      }
-      lines.push(line);
-    }
-    lines.push('', '<b>വാഹനം തിരിച്ച്</b>');
-    for (const v of summary.vehicles) {
-      lines.push(v.vehicleNumber
-        ? `🚗 ${escapeHtml(v.vehicleNumber)}: ${money(v.amount)}`
-        : `🏢 ഒരു വാഹനത്തിനുമല്ല: ${money(v.amount)}`);
-    }
+    lines.push(
+      `ആകെ <b>${money(summary.total)}</b> (${summary.count} ചെലവ്)`,
+      '',
+      '📂 <b>എന്തിനൊക്കെ</b>',
+      quote(summary.categories.map((c) => {
+        const line = `${CATEGORY_ICONS[c.category] || '🧾'} ${CATEGORIES[c.category] || c.category}: <b>${money(c.amount)}</b>`;
+        return c.category === 'fuel' && c.litres > 0
+          ? `${line}\n${hint(`${km(c.litres)} ലിറ്റർ · ലിറ്ററിന് ${money(c.litreAmount / c.litres)}`)}`
+          : line;
+      })),
+      '🚗 <b>വാഹനം തിരിച്ച്</b>',
+      quote(summary.vehicles.map((v) => (v.vehicleNumber
+        ? `${escapeHtml(v.vehicleNumber)}: <b>${money(v.amount)}</b>`
+        : `🏢 ഒരു വാഹനത്തിനുമല്ല: <b>${money(v.amount)}</b>`)))
+    );
   }
 
-  lines.push('');
-  if (summary.driverSalary > 0) {
-    lines.push(`🧑‍✈️ ഇതിന് പുറമേ ഡ്രൈവർ ശമ്പളം: ${money(summary.driverSalary)}`);
-  }
   const previous = new Date(year, month - 2, 1);
-  lines.push(`📅 ${MONTHS[previous.getMonth()]}-ലെ ചെലവ്: ${money(summary.previousTotal)}`);
+  lines.push(
+    '',
+    ...(summary.driverSalary > 0 ? [`🧑‍✈️ ഇതിന് പുറമേ ഡ്രൈവർ ശമ്പളം: ${money(summary.driverSalary)}`] : []),
+    `📅 ${MONTHS[previous.getMonth()]}-ലെ ചെലവ്: ${money(summary.previousTotal)}`
+  );
 
   const nav = [];
   if (canGoBack) {
@@ -669,13 +694,20 @@ function driverSummaryText(driver, { thisMonth, unpaid, allTime }, today) {
   const lines = [
     `👤 <b>${escapeHtml(driver.name)}</b>${driver.phone ? ` · ${phoneText(driver.phone)}` : ''}`,
     '',
-    `📅 <b>${MONTHS[today.getMonth()]}</b>: ${thisMonth.tripCount} ട്രിപ്പ് · ${money(thisMonth.salary)}`,
     unpaid.salary > 0
-      ? `⏳ കൊടുക്കാനുള്ളത്: <b>${money(unpaid.salary)}</b> (${unpaid.tripCount} ട്രിപ്പിന്റേത്)`
+      ? `⏳ കൊടുക്കാനുള്ളത്: <b>${money(unpaid.salary)}</b>\n${hint(`${unpaid.tripCount} ട്രിപ്പിന്റേത്`)}`
       : '✅ കൊടുക്കാൻ ബാക്കി ഒന്നുമില്ല',
-    `📊 ഇതുവരെ ആകെ: ${allTime.tripCount} ട്രിപ്പ് · ${money(allTime.salary)} · ${km(allTime.distance)} കി.മീ`
+    '',
+    quote([
+      `📅 <b>${MONTHS[today.getMonth()]}</b>`,
+      `${thisMonth.tripCount} ട്രിപ്പ് · ശമ്പളം ${money(thisMonth.salary)}`,
+      '',
+      '📊 <b>ഇതുവരെ ആകെ</b>',
+      `${allTime.tripCount} ട്രിപ്പ് · ശമ്പളം ${money(allTime.salary)}`,
+      `${km(allTime.distance)} കി.മീ ഓടി`,
+      allTime.lastTripDate ? `🕒 അവസാന ട്രിപ്പ്: ${date(new Date(allTime.lastTripDate))}` : null
+    ])
   ];
-  if (allTime.lastTripDate) lines.push(`🕒 അവസാന ട്രിപ്പ്: ${date(new Date(allTime.lastTripDate))}`);
 
   const wa = waButton('💬 WhatsApp', driver.phone);
   return {
@@ -696,10 +728,8 @@ function driverTrips(driver, trips) {
   return {
     text: [
       `📋 <b>${escapeHtml(driver.name)}</b>-ന്റെ അവസാന ട്രിപ്പുകൾ`,
-      '',
-      ...trips.map((t, i) => `${tripListLine(t, i + 1)}${t.driverSalaryPaid ? '' : ' ⏳'}`),
-      '',
-      '⏳ = ശമ്പളം കൊടുക്കാനുണ്ട്. വിശദമായി കാണാൻ നമ്പർ അമർത്തൂ.'
+      quote([items(trips.map((t, i) => tripListLine(t, i + 1, { owedMark: true })))]),
+      hint('⏳ = ശമ്പളം കൊടുക്കാനുണ്ട്. വിശദമായി കാണാൻ നമ്പർ അമർത്തൂ.')
     ].join('\n'),
     keyboard: { inline_keyboard: openButtons(trips, 't', 1) }
   };
