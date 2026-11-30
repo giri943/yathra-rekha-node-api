@@ -154,13 +154,4 @@ test('vehicle report', { skip }, async (t) => {
     assert.equal(report.kmFromReadings([{ at: at(2), km: 20000 }, { at: at(20), km: 500 }], start, end), null);
     assert.equal(report.kmFromReadings([], start, end), null);
   });
-
-  await t.test('the latest reading: the newest trip or bill', async () => {
-    assert.deepEqual(await report.latestReading(userId, a._id), { km: 21000, at: new Date(2026, 9, 20) });
-    await Expense.create({
-      category: 'fuel', amount: 100, odometer: 21150, vehicleId: a._id, expenseDate: new Date(2026, 9, 26), userId
-    });
-    assert.equal((await report.latestReading(userId, a._id)).km, 21150);
-    assert.equal(await report.latestReading(userId, new mongoose.Types.ObjectId()), null);
-  });
 });

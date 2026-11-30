@@ -26,8 +26,6 @@ const { normaliseName } = require('../../utils/names');
 const { safeSend, sendToChats, safeEdit } = require('./send');
 const entry = require('./entry');
 const vehicles = require('./vehicles');
-const vf = require('./vehicleFormat');
-const VehicleService = require('../../models/VehicleService');
 const ef = require('./entryFormat');
 
 const LINK_CODE_MINUTES = 15;
@@ -505,35 +503,6 @@ async function sendEvening(userId, chats, now = businessNow()) {
   await sendToChats(chats, fmt.eveningMessage(dashboard, now));
 }
 
-/**
- * Sunday evening: the week's money and what needs doing (salary owed,
- * documents, services). Nothing when the week was empty and nothing waits.
- */
-async function sendWeekly(userId, chats, now = businessNow()) {
-  const [week, owed, owned, services] = await Promise.all([
-    vehicles.weekFigures(userId, now),
-    pendingSalary(userId, now),
-    Vehicle.find({ userId })
-      .select('vehicleNumber insuranceExpiry taxDate testDate pollutionDate')
-      .setOptions({ excludeClassification: true })
-      .lean(),
-    vehicles.servicesDue(userId)
-  ]);
-  const documents = fmt.documentsDue(owned, now, { all: true });
-  const attention = {
-    owed: owed.map((g) => ({ driverName: g.driverName, amount: g.amount })),
-    expired: documents.filter((d) => d.daysLeft < 0).length,
-    expiringSoon: documents.filter((d) => d.daysLeft >= 0 && d.daysLeft <= 7).length,
-    services
-  };
-  const quiet = week.tripCount === 0 && week.expense === 0 && attention.owed.length === 0 &&
-    attention.expired + attention.expiringSoon + services.length === 0;
-  if (quiet) return 0;
-  const { text, keyboard } = vf.weeklyMessage(week, attention);
-  await sendToChats(chats, text, { reply_markup: keyboard });
-  return 1;
-}
-
 // ---------------------------------------------------------------- incoming
 
 async function handleMessage(message) {
@@ -567,11 +536,7 @@ async function handleMessage(message) {
   const isButton = Object.values(fmt.BUTTONS).includes(text) || Boolean(oldButton) ||
     wantsMenu || text.startsWith('/');
   if (!isButton && renewWaiting(link)) return renewalReply(link, chatId, text);
-  if (!isButton && entry.flowAlive(link.flow)) {
-    return link.flow.kind === 'service'
-      ? vehicles.handleText(link, chatId, text)
-      : entry.handleText(link, chatId, text);
-  }
+  if (!isButton && entry.flowAlive(link.flow)) return entry.handleText(link, chatId, text);
   // A quick button while a renewal or an entry waits: he moved on, so drop it.
   await dropUnfinished(link);
 
@@ -695,9 +660,7 @@ const JOBS = {
   documents: (userId, chats, now) => sendDocuments(userId, chats, { now }),
   salary: (userId, chats, now) => sendSalary(userId, chats, { scheduled: true, now }),
   monthly: (userId, chats, now) => sendMonthlyReport(userId, chats, now),
-  evening: (userId, chats, now) => sendEvening(userId, chats, now),
-  weekly: (userId, chats, now) => sendWeekly(userId, chats, now),
-  service: (userId, chats) => vehicles.sendServiceAlerts(userId, chats)
+  evening: (userId, chats, now) => sendEvening(userId, chats, now)
 };
 
 let running = false;
@@ -762,16 +725,14 @@ async function status(userId) {
       documents: settings?.documents !== false,
       salary: settings?.salary !== false,
       monthly: settings?.monthly !== false,
-      evening: settings?.evening !== false,
-      weekly: settings?.weekly !== false,
-      service: settings?.service !== false
+      evening: settings?.evening !== false
     }
   };
 }
 
 async function updateSettings(userId, changes) {
   const $set = {};
-  for (const key of ['documents', 'salary', 'monthly', 'evening', 'weekly', 'service']) {
+  for (const key of ['documents', 'salary', 'monthly', 'evening']) {
     if (typeof changes[key] === 'boolean') $set[key] = changes[key];
   }
   await TelegramSettings.updateOne({ userId }, { $set, $setOnInsert: { userId } }, { upsert: true });
@@ -798,8 +759,7 @@ async function deleteAccountData(userId) {
     TelegramLink.deleteMany({ userId }),
     TelegramLinkCode.deleteMany({ userId }),
     TelegramSettings.deleteMany({ userId }),
-    SalaryNotice.deleteMany({ userId }),
-    VehicleService.deleteMany({ userId })
+    SalaryNotice.deleteMany({ userId })
   ]);
 }
 

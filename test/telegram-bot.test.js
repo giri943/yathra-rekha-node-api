@@ -456,14 +456,10 @@ test('Telegram bot', { skip }, async (t) => {
     let status = await bot.status(userId);
     assert.equal(status.available, true);
     assert.equal(status.links.length, 1);
-    assert.deepEqual(status.settings, {
-      documents: false, salary: true, monthly: true, evening: true, weekly: true, service: true
-    });
+    assert.deepEqual(status.settings, { documents: false, salary: true, monthly: true, evening: true });
 
-    status = await bot.updateSettings(userId, { documents: true, salary: 'yes', evening: false, service: false });
-    assert.deepEqual(status.settings, {
-      documents: true, salary: true, monthly: true, evening: false, weekly: true, service: false
-    });
+    status = await bot.updateSettings(userId, { documents: true, salary: 'yes', evening: false });
+    assert.deepEqual(status.settings, { documents: true, salary: true, monthly: true, evening: false });
 
     outbox = [];
     assert.equal(await bot.removeLink(userId, status.links[0].id), true);

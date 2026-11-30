@@ -79,8 +79,7 @@ test('morning documents: sent daily while anything is expired, else on reminder 
 });
 
 test('scheduled messages: once each, at their hour', () => {
-  // The Sunday summary and the service reminder: their own test below.
-  const fresh = { documents: true, salary: true, monthly: true, evening: true, weekly: false, service: false, sent: {} };
+  const fresh = { documents: true, salary: true, monthly: true, evening: true, sent: {} };
   const jobs = (now, settings = fresh) => fmt.dueJobs(now, settings).map((j) => j.job);
 
   assert.deepEqual(jobs(at(2026, 11, 12, 8, 59)), []);
@@ -103,20 +102,6 @@ test('scheduled messages: once each, at their hour', () => {
 
   const reportSent = { ...fresh, sent: { monthly: '2026-12' } };
   assert.deepEqual(jobs(at(2026, 12, 1, 9, 5), reportSent), ['documents']);
-});
-
-test('the Sunday summary and the service check: their days and hours, once', () => {
-  const only = { documents: false, salary: false, monthly: false, evening: false, sent: {} };
-  const jobs = (now, settings = only) => fmt.dueJobs(now, settings).map((j) => j.job);
-
-  // 22 November 2026 is a Sunday; 21st a Saturday.
-  assert.deepEqual(jobs(at(2026, 11, 22, 20, 29)), ['service']);
-  assert.deepEqual(jobs(at(2026, 11, 22, 20, 30)), ['weekly', 'service']);
-  assert.deepEqual(jobs(at(2026, 11, 21, 21, 0)), ['service'], 'not on Saturday');
-  assert.deepEqual(jobs(at(2026, 11, 22, 8, 59)), [], 'service from 9');
-  assert.deepEqual(jobs(at(2026, 11, 22, 21, 0), { ...only, sent: { weekly: '2026-11-22', service: '2026-11-22' } }), []);
-  assert.deepEqual(jobs(at(2026, 11, 22, 21, 0), { ...only, weekly: false, service: false }), []);
-  assert.deepEqual(fmt.dueJobs(at(2026, 11, 22, 21, 0), only).find((j) => j.job === 'weekly').key, '2026-11-22');
 });
 
 const trip = (overrides) => ({

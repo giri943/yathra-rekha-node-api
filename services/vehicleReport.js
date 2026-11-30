@@ -1,6 +1,5 @@
 // Each vehicle's month: what it earned, what it cost, its profit, and how
-// much fuel it burned for the km it ran. Also a vehicle's latest meter
-// reading, for service reminders.
+// much fuel it burned for the km it ran.
 //
 // Profit is the app's (businessSummary.perVehicle): trip rates, minus the
 // driver pay on those trips, minus the expenses saved against the vehicle.
@@ -288,29 +287,9 @@ async function vehicleMonth(userId, year, month, { now = new Date() } = {}) {
   };
 }
 
-/**
- * A vehicle's latest meter reading: the highest on the newest day that has
- * one (trips and bills of a day carry the same date; the meter only goes
- * up). { km, at } or null.
- */
-async function latestReading(userId, vehicleId) {
-  const [trip, bill] = await Promise.all([
-    Trip.findOne({ userId, vehicleId, $or: [{ endKm: { $gt: 0 } }, { startKm: { $gt: 0 } }] })
-      .sort({ tripDate: -1 }).select('tripDate').lean(),
-    Expense.findOne({ userId, vehicleId, odometer: { $gt: 0 } })
-      .sort({ expenseDate: -1 }).select('expenseDate').lean()
-  ]);
-  const days = [trip?.tripDate, bill?.expenseDate].filter(Boolean);
-  if (days.length === 0) return null;
-  const at = new Date(Math.max(...days.map((d) => d.getTime())));
-  const list = await readings(userId, [new mongoose.Types.ObjectId(String(vehicleId))], at, at);
-  return list.length ? { km: highest(list).km, at } : null;
-}
-
 module.exports = {
   vehicleMonth,
   fuelMonth,
-  latestReading,
   kmFromReadings,
   MIN_KM,
   WARN_MIN_KM,
