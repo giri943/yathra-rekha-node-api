@@ -101,9 +101,10 @@ function dueJobs(now, settings) {
 // --------------------------------------------------------------- documents
 
 /**
- * Whether a document [daysLeft] days from expiry is mentioned that morning.
- * Must match ReminderService.remindsOn in the app: 30 days before, daily in
- * the last week, daily for a week after expiry, then weekly.
+ * A document's reminder days, the same as ReminderService.remindsOn in the
+ * app (which notifies per document): 30 days before, daily in the last week,
+ * daily for a week after expiry, then weekly. In Telegram it only decides
+ * whether the morning message goes out; see documentsDue.
  */
 function remindsOn(daysLeft) {
   if (daysLeft === 30) return true;
@@ -129,7 +130,16 @@ function pick(options, now) {
   return options[day % options.length];
 }
 
-/** Every document to mention on [today]'s morning, most urgent first. */
+/**
+ * Documents to mention, most urgent first: everything expired or ending
+ * within 30 days, the same list the app's dashboard shows.
+ *
+ * The morning message (not [all]) goes out only when there is a reason to:
+ * something has expired (so every morning until it is renewed), or a
+ * document reaches one of its reminder days. When it goes out it lists the
+ * whole picture, not just the document that triggered it. The രേഖകൾ button
+ * ([all]) always answers.
+ */
 function documentsDue(vehicles, today, { all = false } = {}) {
   const due = [];
   for (const vehicle of vehicles) {
@@ -137,8 +147,7 @@ function documentsDue(vehicles, today, { all = false } = {}) {
       if (!vehicle[field]) continue;
       const expiry = new Date(vehicle[field]);
       const daysLeft = daysBetween(today, expiry);
-      const wanted = all ? daysLeft <= 30 : remindsOn(daysLeft);
-      if (wanted) {
+      if (daysLeft <= 30) {
         due.push({
           vehicleId: vehicle._id ? String(vehicle._id) : null,
           vehicleNumber: vehicle.vehicleNumber,
@@ -150,6 +159,7 @@ function documentsDue(vehicles, today, { all = false } = {}) {
       }
     }
   }
+  if (!all && !due.some((d) => d.daysLeft < 0 || remindsOn(d.daysLeft))) return [];
   return due.sort((a, b) => a.daysLeft - b.daysLeft);
 }
 
