@@ -26,6 +26,7 @@ const { normaliseName } = require('../../utils/names');
 const { safeSend, sendToChats, safeEdit } = require('./send');
 const entry = require('./entry');
 const vehicles = require('./vehicles');
+const apiSathi = require('../apiSathi');
 const ef = require('./entryFormat');
 
 const LINK_CODE_MINUTES = 15;
@@ -83,7 +84,7 @@ async function sendDocuments(userId, chats, { all = false, now = businessNow() }
   const contractsDue = fmt.contractsDue(contracts, now, { all });
   // The morning message only when something is due; the button always answers.
   if (!all && due.length === 0 && contractsDue.length === 0) return 0;
-  const keyboard = fmt.renewKeyboard(due);
+  const keyboard = fmt.renewKeyboard(due, { rcLookup: apiSathi.isConfigured() });
   await sendToChats(
     chats,
     fmt.documentsMessage(due, { all, contracts: contractsDue }),
