@@ -24,13 +24,27 @@ const PRODUCT = 'vehicle-rc-v1';
 const DAILY_LIMIT = 15;
 const RC_PATTERN = /^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{1,4}$/;
 
-/** The app's four dates, by the names a reply may use for each. */
+/**
+ * The app's four dates, by the names a reply may use for each. A live reply
+ * (KL vehicle, 2026-12-01) had insurance_upto, tax_upto and pucc_upto at the
+ * top, and the fitness date only in its raw record, as rcFitUpto; the raw
+ * record names the others rcInsuranceUpto, rcTaxUpto, rcPuccUpto.
+ */
 const DATE_FIELDS = {
-  insuranceExpiry: ['insurance_upto', 'insurance_valid_upto', 'rc_insurance_upto', 'insurance_validity'],
-  taxDate: ['tax_upto', 'tax_paid_upto', 'mv_tax_upto', 'rc_tax_upto', 'tax_valid_upto'],
-  testDate: ['fitness_upto', 'fit_upto', 'rc_fit_upto', 'fitness_valid_upto', 'fitness_validity'],
-  pollutionDate: ['pucc_upto', 'puc_upto', 'pucc_valid_upto', 'rc_pucc_upto', 'puc_valid_upto']
+  insuranceExpiry: ['insurance_upto', 'insurance_valid_upto', 'rc_insurance_upto', 'insurance_validity', 'rcInsuranceUpto'],
+  taxDate: ['tax_upto', 'tax_paid_upto', 'mv_tax_upto', 'rc_tax_upto', 'tax_valid_upto', 'rcTaxUpto'],
+  testDate: ['fitness_upto', 'fit_upto', 'rc_fit_upto', 'fitness_valid_upto', 'fitness_validity', 'rcFitUpto'],
+  pollutionDate: ['pucc_upto', 'puc_upto', 'pucc_valid_upto', 'rc_pucc_upto', 'puc_valid_upto', 'rcPuccUpto']
 };
+
+/**
+ * A transport (commercial) vehicle's registration runs only as long as its
+ * fitness, so its rc_expiry_date IS the fitness date (the live reply had
+ * both as 15-05-2027). A private vehicle's is the 15-year registration:
+ * never a test date.
+ */
+const isTransport = (data) => data.is_commercial === true || data.raw?.rcVhType === 'T' ||
+  /transport|goods|passenger|taxi|cab|maxi/i.test(String(data.vehicle_class || data.raw?.rcVhClassDesc || ''));
 const DATE_NAMES = Object.keys(DATE_FIELDS);
 
 /** Messages for the app and Telegram, by what went wrong. */
@@ -115,6 +129,55 @@ function pick(data, names) {
 }
 
 /**
+ * Which of the app's vehicle types (scripts/seed-classifications.js) the RC
+ * describes: { category, type }, or null when it can't tell. A suggestion:
+ * the form selects it, and he can change it.
+ *
+ * VAHAN's class says goods or passenger, private or transport; the model
+ * name says which kind (a "MAXX PICK UP" is a Pickup, a Bolero a Bolero);
+ * for goods vehicles without a telling name, the unladen weight decides.
+ */
+function suggestClassification({ vehicleClass, model, transport, unladenKg }) {
+  const cls = String(vehicleClass || '').toLowerCase();
+  const name = String(model || '').toLowerCase();
+  if (!cls && !name) return null;
+  const has = (pattern) => pattern.test(name);
+
+  const threeWheeler = /three wheeler|3 wheeler|e-?rickshaw|auto ?rickshaw/.test(cls) || has(/\bape\b|auto ?rickshaw/);
+  const goods = /goods|carrier|lgv|hgv|mgv|truck|tractor|pick ?up/.test(cls) && !/passenger/.test(cls);
+
+  if (threeWheeler && !goods) return { category: 'Commercial', type: 'Auto-Rickshaw' };
+  if (goods || (threeWheeler && goods)) {
+    if (threeWheeler || has(/\bace\b|\bape\b|tempo|magic|super carry|jeeto|chhota|alfa/)) {
+      return { category: 'Goods Carriers', type: 'Tempo' };
+    }
+    if (has(/pick ?up|pik ?up|maxx|dost|intra|yodha|camper|bolero|imperio|supro|kuv/)) {
+      return { category: 'Goods Carriers', type: 'Pickup' };
+    }
+    if (has(/407|709|eicher|canter|lpt|lpk|truck|pro \d|partner|boss/)) {
+      return { category: 'Goods Carriers', type: 'Mini Truck' };
+    }
+    if (unladenKg > 0) {
+      if (unladenKg < 1000) return { category: 'Goods Carriers', type: 'Tempo' };
+      if (unladenKg <= 2200) return { category: 'Goods Carriers', type: 'Pickup' };
+      return { category: 'Goods Carriers', type: 'Mini Truck' };
+    }
+    return { category: 'Goods Carriers', type: 'Pickup' };
+  }
+  if (/bus/.test(cls) || has(/\bbus\b/)) return { category: 'Commercial', type: 'Bus' };
+
+  // Passenger vehicles: the model first, as he groups them.
+  if (has(/bolero/)) return { category: 'Passenger Carriers', type: 'Bolero' };
+  if (has(/jeep|thar|commander|major|marshal|armada|gypsy|classic/)) return { category: 'Passenger Carriers', type: 'Jeep' };
+  if (has(/omni|eeco|\bvan\b|traveller|winger|urbania|cruiser|tavera|force/) || /maxi ?cab/.test(cls)) {
+    return { category: 'Passenger Carriers', type: 'Van' };
+  }
+  if (transport || /motor ?cab|taxi|tourist/.test(cls)) return { category: 'Commercial', type: 'Taxi' };
+  if (/motor ?car|lmv|car/.test(cls)) return { category: 'Passenger Carriers', type: 'Car' };
+  return null;
+}
+
+/**
  * What a 200 reply says: { status, details }. status is found, notFound,
  * invalid or multiple (result codes 101 / 103 / 102 / 106; the sandbox sends
  * 0 and no "verified").
@@ -134,16 +197,28 @@ function readReply(data) {
     const value = parseRcDate(pick(data, DATE_FIELDS[name]));
     if (value) dates[name] = value;
   }
-  const makerModel = text(pick(data, ['maker_model']));
+  if (!dates.testDate && isTransport(data)) {
+    const value = parseRcDate(pick(data, ['rc_expiry_date', 'rcRegnUpto']));
+    if (value) dates.testDate = value;
+  }
+  const makerModel = text(pick(data, ['maker_model', 'rcMakerModel']));
+  const model = text(pick(data, ['model', 'maker_model_name'])) || makerModel;
+  const vehicleClass = text(pick(data, ['vehicle_class', 'class', 'rcVhClassDesc']));
   return {
     status,
     details: {
       dates,
-      model: text(pick(data, ['model', 'maker_model_name'])) || makerModel,
-      manufacturer: text(pick(data, ['maker', 'manufacturer', 'maker_name'])),
-      vehicleClass: text(pick(data, ['vehicle_class', 'class'])),
-      fuelType: text(pick(data, ['fuel_type'])),
-      registrationDate: parseRcDate(pick(data, ['registration_date', 'reg_date']))
+      classification: suggestClassification({
+        vehicleClass,
+        model: [model, makerModel].filter(Boolean).join(' '),
+        transport: isTransport(data),
+        unladenKg: Number(pick(data, ['unladen_weight', 'rcUnldWt'])) || 0
+      }),
+      model,
+      manufacturer: text(pick(data, ['maker', 'manufacturer', 'maker_name', 'rcMakerDesc'])),
+      vehicleClass,
+      fuelType: text(pick(data, ['fuel_type', 'rcFuelDesc'])),
+      registrationDate: parseRcDate(pick(data, ['registration_date', 'reg_date', 'rcRegnDt']))
     }
   };
 }
@@ -250,6 +325,7 @@ module.exports = {
   normaliseRcNumber,
   parseRcDate,
   readReply,
+  suggestClassification,
   RcLookupError,
   MESSAGES,
   DATE_NAMES,

@@ -152,6 +152,67 @@ test('RC reply reader', async (t) => {
     assert.equal(details.model, 'NEXON');
   });
 
+  await t.test('a live reply (Kerala goods vehicle): all four dates, fitness from the raw record', () => {
+    // The shape of a real 200 from vehicle-rc-v1 (2026-12-01); number and
+    // policy made up.
+    const live = {
+      raw: {
+        rcInsuranceUpto: '12-May-2027', rcTaxUpto: '31-Dec-2026', rcPuccUpto: '06-Nov-2026',
+        rcFitUpto: '15-May-2027', rcMakerDesc: 'MAHINDRA & MAHINDRA LIMITED', rcMakerModel: 'MAXX PICK UP',
+        rcVhClassDesc: 'Goods Carrier', rcVhType: 'T', rcInsurancePolicyNo: '0000000000', rcRegnNo: 'KL99ZZ0001'
+      },
+      maker: 'MAHINDRA & MAHINDRA LIMITED', model: 'MAXX PICK UP', reg_no: 'KL99ZZ0001', status: 'ACTIVE',
+      message: 'Valid Authentication', reg_date: '07-11-2005', tax_upto: '31-12-2026', fuel_type: 'DIESEL',
+      pucc_upto: '06-11-2026', owner_name: null, result_code: 101, is_commercial: true,
+      vehicle_class: 'Goods Carrier', insurance_upto: '12-05-2027', rc_expiry_date: '15-05-2027',
+      insurance_policy_number: '0000000000'
+    };
+    const { status, details } = rc.readReply(live);
+    assert.equal(status, 'found');
+    const ymd = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()];
+    assert.deepEqual(ymd(details.dates.insuranceExpiry), [2027, 5, 12]);
+    assert.deepEqual(ymd(details.dates.taxDate), [2026, 12, 31]);
+    assert.deepEqual(ymd(details.dates.pollutionDate), [2026, 11, 6]);
+    assert.deepEqual(ymd(details.dates.testDate), [2027, 5, 15]);
+    assert.equal(details.model, 'MAXX PICK UP');
+    assert.equal(details.manufacturer, 'MAHINDRA & MAHINDRA LIMITED');
+    assert.deepEqual(details.classification, { category: 'Goods Carriers', type: 'Pickup' });
+
+    // Without rcFitUpto, a transport vehicle's RC expiry is its fitness.
+    const { details: noFit } = rc.readReply({ ...live, raw: { ...live.raw, rcFitUpto: null } });
+    assert.deepEqual(ymd(noFit.dates.testDate), [2027, 5, 15]);
+    // A private vehicle's RC expiry is its 15-year registration: not a test date.
+    const { details: privateCar } = rc.readReply({
+      result_code: 101, is_commercial: false, vehicle_class: 'Motor Car', rc_expiry_date: '06-11-2035'
+    });
+    assert.equal(privateCar.dates.testDate, undefined);
+  });
+
+  await t.test('the vehicle type suggested from the RC: class, model, weight', () => {
+    const s = (vehicleClass, model, extra = {}) => rc.suggestClassification({ vehicleClass, model, ...extra });
+    const t2 = (category, type) => ({ category, type });
+    // The live reply: a goods carrier named a pickup.
+    assert.deepEqual(s('Goods Carrier', 'MAXX PICK UP MAHINDRA', { transport: true, unladenKg: 1620 }), t2('Goods Carriers', 'Pickup'));
+    assert.deepEqual(s('Goods Carrier', 'BOLERO PIK-UP'), t2('Goods Carriers', 'Pickup'));
+    assert.deepEqual(s('Goods Carrier', 'TATA ACE HT'), t2('Goods Carriers', 'Tempo'));
+    assert.deepEqual(s('Three Wheeler (Goods)', 'PIAGGIO APE XTRA'), t2('Goods Carriers', 'Tempo'));
+    assert.deepEqual(s('Goods Carrier', 'EICHER PRO 2049'), t2('Goods Carriers', 'Mini Truck'));
+    // An unknown name: the weight decides.
+    assert.deepEqual(s('Goods Carrier', 'XYZ 100', { unladenKg: 800 }), t2('Goods Carriers', 'Tempo'));
+    assert.deepEqual(s('Goods Carrier', 'XYZ 100', { unladenKg: 3500 }), t2('Goods Carriers', 'Mini Truck'));
+    // Passengers: the model, as he groups them.
+    assert.deepEqual(s('Motor Cab', 'BOLERO SLX', { transport: true }), t2('Passenger Carriers', 'Bolero'));
+    assert.deepEqual(s('Motor Cab', 'MAHINDRA MAJOR', { transport: true }), t2('Passenger Carriers', 'Jeep'));
+    assert.deepEqual(s('Maxi Cab', 'FORCE TEMPO TRAVELLER', { transport: true }), t2('Passenger Carriers', 'Van'));
+    assert.deepEqual(s('Motor Cab', 'TOYOTA ETIOS', { transport: true }), t2('Commercial', 'Taxi'));
+    assert.deepEqual(s('Three Wheeler (Passenger)', 'BAJAJ RE'), t2('Commercial', 'Auto-Rickshaw'));
+    assert.deepEqual(s('Bus', 'TATA STARBUS'), t2('Commercial', 'Bus'));
+    assert.deepEqual(s('Motor Car', 'MARUTI SWIFT'), t2('Passenger Carriers', 'Car'));
+    // "van" inside a word is not a van; "ace" inside a word is not an Ace.
+    assert.deepEqual(s('Motor Car', 'SAVANNA PLACE'), t2('Passenger Carriers', 'Car'));
+    assert.equal(s('', ''), null);
+  });
+
   await t.test('a date only in the raw source record is still found', () => {
     const { details } = rc.readReply({ verified: true, raw: { rc_fit_upto: '10-Dec-2027', rc_tax_upto: 'LTT' } });
     assert.deepEqual(Object.keys(details.dates), ['testDate']);

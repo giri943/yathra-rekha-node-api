@@ -186,6 +186,8 @@ router.post('/rc-lookup', auth, async (req, res) => {
       model: details.model,
       manufacturer: details.manufacturer,
       vehicleClass: details.vehicleClass,
+      // One of the app's types ({ category, type }) or null: a suggestion.
+      classification: details.classification,
       fuelType: details.fuelType,
       registrationDate: ymd(details.registrationDate),
       dates,
