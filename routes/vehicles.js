@@ -156,6 +156,69 @@ router.put('/:id', auth, async (req, res) => {
   }
 });
 
+// ------------------------------------------------------------ RC lookup
+//
+// A vehicle's details from VAHAN (API Sathi), paid per lookup. The key stays
+// on this server; see services/rcLookup.js.
+
+const rc = require('../services/rcLookup');
+
+const ymd = (d) => (d
+  ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  : null);
+
+/** A failed lookup, as the app shows it: message, code, and the call id. */
+function rcFailed(res, error) {
+  if (!(error instanceof rc.RcLookupError)) return serverError(res, error, 'RC lookup');
+  return res.status(error.httpStatus).json({ message: error.message, code: error.code, callId: error.callId });
+}
+
+// For the add-vehicle form: what the RC says, nothing saved. Dates as
+// "2027-08-20", the day itself, whatever the time zone.
+router.post('/rc-lookup', auth, async (req, res) => {
+  try {
+    const found = await rc.lookup({ userId: req.user.id, rcNumber: req.body?.rcNumber, source: 'form' });
+    const { details } = found;
+    const dates = {};
+    for (const field of rc.DATE_NAMES) dates[field] = ymd(details.dates[field] || null);
+    res.json({
+      rcNumber: found.rcNumber,
+      model: details.model,
+      manufacturer: details.manufacturer,
+      vehicleClass: details.vehicleClass,
+      // One of the app's types ({ category, type }) or null: a suggestion.
+      classification: details.classification,
+      fuelType: details.fuelType,
+      registrationDate: ymd(details.registrationDate),
+      dates,
+      sandbox: found.sandbox,
+      callId: found.callId
+    });
+  } catch (error) {
+    rcFailed(res, error);
+  }
+});
+
+// The refresh button on a saved vehicle: newer dates from the RC are saved
+// (never older ones); says what changed, what stayed, what VAHAN lacks.
+router.post('/:id/rc-refresh', auth, async (req, res) => {
+  try {
+    const result = await rc.refreshVehicle({ userId: req.user.id, vehicleId: req.params.id, source: 'refresh' });
+    res.json({
+      vehicle: result.vehicle,
+      applied: result.applied,
+      sandbox: result.sandbox,
+      callId: result.callId,
+      changes: result.changes.map((c) => ({ field: c.field, from: ymd(c.from), to: ymd(c.to) })),
+      same: result.same,
+      older: result.older.map((o) => ({ field: o.field, saved: ymd(o.saved), fetched: ymd(o.fetched) })),
+      missing: result.missing
+    });
+  } catch (error) {
+    rcFailed(res, error);
+  }
+});
+
 // Delete vehicle
 router.delete('/:id', auth, async (req, res) => {
   try {
