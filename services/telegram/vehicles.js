@@ -73,8 +73,11 @@ async function rcAsk(link, query, { vehicleId }) {
   return null;
 }
 
-/** Yes: looks it up, saves newer dates, and the question becomes the answer. */
-async function rcYes(link, query, { vehicleId }) {
+/**
+ * Yes: looks it up, saves newer dates, and the question becomes the answer.
+ * [force]: "check anyway", past a saved record that is still current.
+ */
+async function rcYes(link, query, { vehicleId }, { force = false } = {}) {
   const chatId = query.message.chat.id;
   const messageId = query.message.message_id;
   const vehicle = await ownVehicle(link.userId, vehicleId);
@@ -87,8 +90,9 @@ async function rcYes(link, query, { vehicleId }) {
 
   await safeEdit(chatId, messageId, `🔎 <b>${vehicle.vehicleNumber}</b>: VAHAN-ൽ നോക്കുന്നു… ⏳`);
   try {
-    const result = await rc.refreshVehicle({ userId: link.userId, vehicleId: vehicle._id, source: 'telegram' });
-    await safeEdit(chatId, messageId, vf.rcResultText(vehicle.vehicleNumber, result));
+    const result = await rc.refreshVehicle({ userId: link.userId, vehicleId: vehicle._id, source: 'telegram', force });
+    await safeEdit(chatId, messageId, vf.rcResultText(vehicle.vehicleNumber, result),
+      result.cached ? { reply_markup: vf.rcForceKeyboard(vehicle._id) } : undefined);
     return result.applied ? 'പുതുക്കി 👍' : null;
   } catch (error) {
     if (!(error instanceof rc.RcLookupError)) throw error;
@@ -109,6 +113,7 @@ function handleButton(link, query, parsed) {
     case 'vehicle': return showVehicle(link, query, parsed);
     case 'rcAsk': return rcAsk(link, query, parsed);
     case 'rcYes': return rcYes(link, query, parsed);
+    case 'rcForce': return rcYes(link, query, parsed, { force: true });
     case 'rcNo': return rcNo(query);
     default: return null;
   }

@@ -14,9 +14,15 @@
 //
 // Each lookup costs money (about ₹4), so a user gets at most DAILY_LIMIT a
 // day, and every one is logged (RcLookup) with API Sathi's call id.
+//
+// The latest record per account and number is saved (RcRecord), and reused
+// instead of paying again until one of its document dates has passed: VAHAN
+// only changes when a document is renewed, and a document is renewed when it
+// runs out. (The owner chose this rule.)
 
 const apiSathi = require('./apiSathi');
 const RcLookup = require('../models/RcLookup');
+const RcRecord = require('../models/RcRecord');
 const Vehicle = require('../models/Vehicle');
 const { startOfBusinessToday } = require('../utils/clock');
 
@@ -223,6 +229,91 @@ function readReply(data) {
   };
 }
 
+// ------------------------------------------------------------ saved record
+
+/** Never kept: contact details the app has no use for. */
+const DROPPED = /mobile|phone|email|e_mail/i;
+
+/** A copy of [value] without mobile numbers, phones or e-mails, at any depth. */
+function withoutContacts(value) {
+  if (Array.isArray(value)) return value.map(withoutContacts);
+  if (!value || typeof value !== 'object') return value;
+  const out = {};
+  for (const [key, inner] of Object.entries(value)) {
+    if (!DROPPED.test(key)) out[key] = withoutContacts(inner);
+  }
+  return out;
+}
+
+/**
+ * What the app shows from a record besides the dates: the owner (name and
+ * address), and facts about the vehicle. Missing ones are left out.
+ */
+function readExtras(data) {
+  const owner = {
+    name: text(pick(data, ['owner_name', 'rcOwnerName'])),
+    address: text(pick(data, ['present_address', 'permanent_address', 'rcPresentAddress', 'rcPermanentAddress']))
+  };
+  const info = {
+    rto: text(pick(data, ['reg_authority', 'rcRegisteredAt'])),
+    status: text(pick(data, ['status', 'rcStatus'])),
+    insuranceCompany: text(pick(data, ['insurance_company', 'rcInsuranceComp'])),
+    insurancePolicyNumber: text(pick(data, ['insurance_policy_number', 'rcInsurancePolicyNo'])),
+    financer: text(pick(data, ['financer', 'rcFinancer'])),
+    chassis: text(pick(data, ['chassis', 'rcChasiNo', 'rcChassisNo'])),
+    engine: text(pick(data, ['engine', 'rcEngNo', 'rcEngineNo'])),
+    colour: text(pick(data, ['vehicle_colour', 'rcColor'])),
+    bodyType: text(pick(data, ['body_type', 'rcBodyTypeDesc'])),
+    seats: text(pick(data, ['seat_capacity', 'rcSeatCap'])),
+    unladenWeight: text(pick(data, ['unladen_weight', 'rcUnldWt'])),
+    manufactured: text(pick(data, ['manufacturing_month_year', 'rcManuMonthYr'])),
+    permitUpto: text(pick(data, ['permit_valid_upto', 'national_permit_upto', 'rcPermitValidUpto']))
+  };
+  const kept = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null));
+  return { owner: kept(owner), info: kept(info) };
+}
+
+/** True once any document date in the record is before today. */
+function anyExpired(dates, today = startOfBusinessToday()) {
+  return Object.values(dates).some((d) => d < today);
+}
+
+/** The saved record of [rc] for [userId], or null. */
+const savedRecord = (userId, rc) => RcRecord.findOne({ userId, rcNumber: rc }).lean();
+
+/** A saved record as a lookup's answer. */
+function fromRecord(record) {
+  const { details } = readReply(record.data);
+  return {
+    rcNumber: record.rcNumber,
+    details,
+    ...readExtras(record.data),
+    callId: record.callId,
+    sandbox: false,
+    cached: true,
+    fetchedAt: record.fetchedAt
+  };
+}
+
+/**
+ * The saved RC record of a saved vehicle, for the app to show: never a paid
+ * lookup. Null when the vehicle has none yet.
+ */
+async function recordForVehicle({ userId, vehicleId }) {
+  const vehicle = await Vehicle.findOne({ _id: vehicleId, userId })
+    .select('vehicleNumber').setOptions({ excludeClassification: true }).lean().catch(() => null);
+  if (!vehicle) throw new RcLookupError('NO_VEHICLE');
+  const rc = normaliseRcNumber(vehicle.vehicleNumber);
+  const record = rc ? await savedRecord(userId, rc) : null;
+  return record ? fromRecord(record) : null;
+}
+
+/** Forgets the saved record of a vehicle number (the vehicle was deleted). */
+function forgetRecord(userId, vehicleNumber) {
+  const rc = normaliseRcNumber(vehicleNumber);
+  return rc ? RcRecord.deleteMany({ userId, rcNumber: rc }) : Promise.resolve();
+}
+
 /** API Sathi's failure as ours. */
 function failureCode(error) {
   if (error.code === 'NOT_CONFIGURED') return 'NOT_CONFIGURED';
@@ -233,12 +324,22 @@ function failureCode(error) {
 }
 
 /**
- * Looks up [rcNumber] for [userId]. Returns { rcNumber, details, callId,
- * sandbox }; throws RcLookupError. [source]: form, refresh or telegram.
+ * Looks up [rcNumber] for [userId]: the saved record while none of its
+ * dates has passed (free), else API Sathi (paid). Returns { rcNumber,
+ * details, owner, info, callId, sandbox, cached, fetchedAt }; throws
+ * RcLookupError. [source]: form, refresh or telegram. [force]: ask VAHAN
+ * even so, when he asks to ("check anyway"): a document renewed before it
+ * ran out leaves the saved record looking current.
  */
-async function lookup({ userId, rcNumber, vehicleId = null, source }, options = {}) {
+async function lookup({ userId, rcNumber, vehicleId = null, source, force = false }, options = {}) {
   const rc = normaliseRcNumber(rcNumber);
   if (!rc) throw new RcLookupError('INVALID_NUMBER', { httpStatus: 400 });
+
+  if (!force) {
+    const saved = await savedRecord(userId, rc);
+    if (saved && !anyExpired(readReply(saved.data).details?.dates || {})) return fromRecord(saved);
+  }
+
   if (!apiSathi.isConfigured()) throw new RcLookupError('NOT_CONFIGURED');
 
   const today = await RcLookup.countDocuments({ userId, createdAt: { $gte: startOfBusinessToday() } });
@@ -270,7 +371,24 @@ async function lookup({ userId, rcNumber, vehicleId = null, source }, options = 
     const code = { notFound: 'NOT_FOUND', invalid: 'INVALID', multiple: 'MULTIPLE' }[status];
     throw new RcLookupError(code, { callId: answer.callId });
   }
-  return { rcNumber: rc, details, callId: answer.callId, sandbox: answer.sandbox };
+  const fetchedAt = new Date();
+  // A sandbox record is fake: shown, never kept.
+  if (!answer.sandbox) {
+    await RcRecord.updateOne(
+      { userId, rcNumber: rc },
+      { $set: { data: withoutContacts(answer.data), fetchedAt, callId: answer.callId } },
+      { upsert: true }
+    );
+  }
+  return {
+    rcNumber: rc,
+    details,
+    ...readExtras(answer.data),
+    callId: answer.callId,
+    sandbox: answer.sandbox,
+    cached: false,
+    fetchedAt
+  };
 }
 
 /**
@@ -302,10 +420,10 @@ function compareDates(vehicle, dates) {
  * is fake, so it is only shown, never saved: applied is false.
  * Returns { vehicle, changes, same, older, missing, applied, callId, sandbox }.
  */
-async function refreshVehicle({ userId, vehicleId, source }, options = {}) {
+async function refreshVehicle({ userId, vehicleId, source, force = false }, options = {}) {
   const vehicle = await Vehicle.findOne({ _id: vehicleId, userId }).lean().catch(() => null);
   if (!vehicle) throw new RcLookupError('NO_VEHICLE');
-  const found = await lookup({ userId, rcNumber: vehicle.vehicleNumber, vehicleId: vehicle._id, source }, options);
+  const found = await lookup({ userId, rcNumber: vehicle.vehicleNumber, vehicleId: vehicle._id, source, force }, options);
   const compared = compareDates(vehicle, found.details.dates);
   const applied = !found.sandbox && compared.changes.length > 0;
   let saved = vehicle;
@@ -315,12 +433,26 @@ async function refreshVehicle({ userId, vehicleId, source }, options = {}) {
     saved = await Vehicle.findOneAndUpdate({ _id: vehicle._id, userId }, { $set }, { new: true })
       .populate('classificationId');
   }
-  return { vehicle: saved, ...compared, applied, callId: found.callId, sandbox: found.sandbox };
+  return {
+    vehicle: saved,
+    ...compared,
+    applied,
+    owner: found.owner,
+    callId: found.callId,
+    sandbox: found.sandbox,
+    cached: found.cached,
+    fetchedAt: found.fetchedAt
+  };
 }
 
 module.exports = {
   lookup,
   refreshVehicle,
+  recordForVehicle,
+  forgetRecord,
+  readExtras,
+  withoutContacts,
+  anyExpired,
   compareDates,
   normaliseRcNumber,
   parseRcDate,

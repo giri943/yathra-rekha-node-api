@@ -70,6 +70,7 @@ test('RC lookup', { skip }, async (t) => {
   const User = require('../models/User');
   const Vehicle = require('../models/Vehicle');
   const RcLookup = require('../models/RcLookup');
+  const RcRecord = require('../models/RcRecord');
   const TelegramLink = require('../models/TelegramLink');
   const rc = require('../services/rcLookup');
 
@@ -110,11 +111,13 @@ test('RC lookup', { skip }, async (t) => {
     classificationId: new mongoose.Types.ObjectId(), userId: A.user.id
   });
 
-  await t.test('the form: the RC\'s details, nothing saved, no owner details', async () => {
+  await t.test('the form: the RC\'s details and owner; the record saved without phone numbers', async () => {
     rcAnswer = live({
       rc_number: 'KL07AB1234', maker_model: 'MAHINDRA BOLERO', owner_name: 'SOME OWNER',
+      present_address: 'HOUSE 1, KONNI', mobile_number: '9876543210',
       insurance_upto: '2027-01-15', fitness_upto: '2028-03-01', vehicle_class: 'LMV', fuel_type: 'DIESEL',
-      registration_date: '2015-06-01'
+      registration_date: '2015-06-01', reg_authority: 'KONNI SRTO, Kerala', insurance_company: 'United India',
+      raw: { rcMobileNo: '9876500000', rcRegnNo: 'KL07AB1234' }
     });
     const r = await call('POST', '/api/vehicles/rc-lookup', { token: A.token, body: { rcNumber: 'kl 07 ab-1234' } });
     assert.equal(r.status, 200, r.text);
@@ -124,14 +127,61 @@ test('RC lookup', { skip }, async (t) => {
       insuranceExpiry: '2027-01-15', taxDate: null, testDate: '2028-03-01', pollutionDate: null
     });
     assert.equal(r.json.sandbox, false);
+    assert.equal(r.json.cached, false);
     assert.equal(r.json.callId, 'call-1');
-    assert.ok(!r.text.includes('SOME OWNER'), 'the owner\'s name is not passed on');
+    assert.deepEqual(r.json.owner, { name: 'SOME OWNER', address: 'HOUSE 1, KONNI' });
+    assert.equal(r.json.info.rto, 'KONNI SRTO, Kerala');
+    assert.equal(r.json.info.insuranceCompany, 'United India');
+    assert.ok(!r.text.includes('98765'), 'no phone number passed on');
 
     const log = await RcLookup.findOne({ callId: 'call-1' }).lean();
     assert.equal(log.outcome, 'found');
     assert.equal(log.source, 'form');
     assert.deepEqual(log.datesFound.sort(), ['insuranceExpiry', 'testDate']);
-    assert.ok(!JSON.stringify(log).includes('SOME OWNER'));
+    assert.ok(!JSON.stringify(log).includes('SOME OWNER'), 'the log keeps no owner');
+
+    const record = await RcRecord.findOne({ userId: A.user.id, rcNumber: 'KL07AB1234' }).lean();
+    assert.equal(record.callId, 'call-1');
+    assert.equal(record.data.owner_name, 'SOME OWNER');
+    assert.ok(!JSON.stringify(record).includes('98765'), 'phone numbers removed, even in raw');
+  });
+
+  await t.test('the same number again while nothing has expired: the saved record, free', async () => {
+    const before = rcCalls.length;
+    const r = await call('POST', '/api/vehicles/rc-lookup', { token: A.token, body: { rcNumber: 'KL 07 AB 1234' } });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(rcCalls.length, before, 'API Sathi not called');
+    assert.equal(r.json.cached, true);
+    assert.ok(r.json.fetchedAt);
+    assert.equal(r.json.owner.name, 'SOME OWNER');
+    assert.equal(r.json.dates.insuranceExpiry, '2027-01-15');
+  });
+
+  await t.test('"check anyway": VAHAN asked even while the saved record is current (an early renewal)', async () => {
+    rcAnswer = live({ maker_model: 'MAHINDRA BOLERO', insurance_upto: '2027-06-30', owner_name: 'SOME OWNER' });
+    const before = rcCalls.length;
+    const r = await call('POST', '/api/vehicles/rc-lookup', { token: A.token, body: { rcNumber: 'KL07AB1234', force: true } });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(rcCalls.length, before + 1);
+    assert.equal(r.json.cached, false);
+    assert.equal(r.json.dates.insuranceExpiry, '2027-06-30');
+    // Only a real true forces: anything else is the normal rule.
+    const again = await call('POST', '/api/vehicles/rc-lookup', { token: A.token, body: { rcNumber: 'KL07AB1234', force: 'yes' } });
+    assert.equal(again.json.cached, true);
+    assert.equal(rcCalls.length, before + 1);
+  });
+
+  await t.test('once a saved date has passed: VAHAN is asked again, and the record replaced', async () => {
+    await RcRecord.updateOne({ userId: A.user.id, rcNumber: 'KL07AB1234' }, { $set: { 'data.insurance_upto': '2020-01-15' } });
+    rcAnswer = live({ maker_model: 'MAHINDRA BOLERO', insurance_upto: '2028-01-15', owner_name: 'NEW OWNER' });
+    const before = rcCalls.length;
+    const r = await call('POST', '/api/vehicles/rc-lookup', { token: A.token, body: { rcNumber: 'KL07AB1234' } });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(rcCalls.length, before + 1);
+    assert.equal(r.json.cached, false);
+    assert.equal(r.json.dates.insuranceExpiry, '2028-01-15');
+    assert.equal(await RcRecord.countDocuments({ userId: A.user.id, rcNumber: 'KL07AB1234' }), 1, 'only the latest kept');
+    assert.equal((await RcRecord.findOne({ rcNumber: 'KL07AB1234' }).lean()).data.owner_name, 'NEW OWNER');
   });
 
   await t.test('a number that can\'t be an RC: refused before paying', async () => {
@@ -154,7 +204,7 @@ test('RC lookup', { skip }, async (t) => {
 
   await t.test('wallet empty: a recharge message, the call id kept', async () => {
     rcAnswer = { status: 402, body: { error: { code: 'INSUFFICIENT_BALANCE', message: 'Recharge', call_id: 'c-402' } } };
-    const r = await call('POST', '/api/vehicles/rc-lookup', { token: A.token, body: { rcNumber: 'KL07AB1234' } });
+    const r = await call('POST', '/api/vehicles/rc-lookup', { token: A.token, body: { rcNumber: 'KL07WW1111' } });
     assert.equal(r.status, 422, 'a 4xx, so the app shows the message');
     assert.equal(r.json.code, 'WALLET_EMPTY');
     assert.match(r.json.message, /റീചാർജ്/);
@@ -164,7 +214,7 @@ test('RC lookup', { skip }, async (t) => {
 
   await t.test('rejected input (422): told to check the number', async () => {
     rcAnswer = { status: 422, body: { error: { code: 'INVALID_INPUT', message: 'bad' } } };
-    const r = await call('POST', '/api/vehicles/rc-lookup', { token: A.token, body: { rcNumber: 'KL07AB1234' } });
+    const r = await call('POST', '/api/vehicles/rc-lookup', { token: A.token, body: { rcNumber: 'KL07WW2222' } });
     assert.equal(r.status, 422);
     assert.equal(r.json.code, 'INVALID');
   });
@@ -188,6 +238,18 @@ test('RC lookup', { skip }, async (t) => {
     assert.equal(saved.insuranceExpiry.getTime(), new Date(2027, 7, 20).getTime());
     assert.equal(saved.testDate.getTime(), new Date(2027, 0, 1).getTime(), 'never moved back');
     assert.equal(saved.pollutionDate.getTime(), new Date(2026, 5, 1).getTime());
+  });
+
+  await t.test('a saved vehicle\'s record, for the app to show: never a paid lookup', async () => {
+    const before = rcCalls.length;
+    const r = await call('GET', `/api/vehicles/${jeep._id}/rc`, { token: A.token });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.record.rcNumber, 'KL03Q5708');
+    assert.equal(r.json.record.dates.insuranceExpiry, '2027-08-20');
+    assert.ok(r.json.record.fetchedAt);
+    assert.equal(rcCalls.length, before);
+    // Another account: not its vehicle.
+    assert.equal((await call('GET', `/api/vehicles/${jeep._id}/rc`, { token: B.token })).json.code, 'NO_VEHICLE');
   });
 
   await t.test('another owner\'s vehicle: not found, nothing looked up', async () => {
@@ -248,6 +310,27 @@ test('RC lookup', { skip }, async (t) => {
     await press(yes, ask.message_id);
     assert.equal(rcCalls.length, before);
     assert.match(outbox.find((m) => m.kind === 'answer').text, /ഇപ്പോൾ നോക്കിയതേയുള്ളൂ/);
+
+    // Later: nothing has expired, so the saved record answers, free, with a
+    // button to ask VAHAN anyway.
+    // (The raw collection: Mongoose won't let an update change createdAt.)
+    await RcLookup.collection.updateMany({ userId: A.user.id }, { $set: { createdAt: new Date(Date.now() - 5 * 60 * 1000) } });
+    outbox = [];
+    await press(yes, ask.message_id);
+    assert.equal(rcCalls.length, before, 'free');
+    const cached = outbox.filter((m) => m.kind === 'edit').at(-1);
+    assert.match(cached.text, /സേവ് ചെയ്ത വിവരം/);
+    const force = cached.extra.reply_markup.inline_keyboard[0][0];
+    assert.equal(force.callback_data, `rcf:${jeep._id}`);
+    assert.match(force.text, /₹4/);
+
+    rcAnswer = live({ insurance_upto: '2028-08-20', pucc_upto: '2027-06-01' });
+    outbox = [];
+    await press(force.callback_data, ask.message_id);
+    assert.equal(rcCalls.length, before + 1, 'asked VAHAN');
+    const fresh = outbox.filter((m) => m.kind === 'edit').at(-1);
+    assert.match(fresh.text, /✅ ഇൻഷുറൻസ്: 20\/08\/2027 → <b>20\/08\/2028<\/b>/);
+    assert.equal(fresh.extra?.reply_markup, undefined, 'no "check anyway" under a fresh answer');
   });
 
   await t.test(`at most ${rc.DAILY_LIMIT} lookups a day per user`, async () => {
@@ -256,21 +339,41 @@ test('RC lookup', { skip }, async (t) => {
       userId: A.user.id, rcNumber: 'KL07AB1234', source: 'form', outcome: 'found'
     })));
     const before = rcCalls.length;
-    const r = await call('POST', '/api/vehicles/rc-lookup', { token: A.token, body: { rcNumber: 'KL07AB1234' } });
+    const r = await call('POST', '/api/vehicles/rc-lookup', { token: A.token, body: { rcNumber: 'KL07XX0001' } });
     assert.equal(r.status, 429);
     assert.equal(r.json.code, 'DAILY_LIMIT');
     assert.equal(rcCalls.length, before);
-    // Another user is not affected.
+    // A saved record still answers: it costs nothing.
+    assert.equal((await call('POST', '/api/vehicles/rc-lookup', { token: A.token, body: { rcNumber: 'KL07AB1234' } })).json.cached, true);
+    // Another user is not affected, and does not get A's saved record (it
+    // holds an owner's name and address): B pays for its own lookup.
     rcAnswer = live({ insurance_upto: '2027-01-15' });
-    assert.equal((await call('POST', '/api/vehicles/rc-lookup', { token: B.token, body: { rcNumber: 'KL07AB1234' } })).status, 200);
+    const b = await call('POST', '/api/vehicles/rc-lookup', { token: B.token, body: { rcNumber: 'KL07AB1234' } });
+    assert.equal(b.status, 200);
+    assert.equal(b.json.cached, false);
+    assert.equal(rcCalls.length, before + 1);
+    assert.equal(b.json.owner.name, undefined, 'not A\'s record');
   });
 
-  await t.test('not set up: says so, no call', async () => {
+  await t.test('not set up: says so, no call; a saved record still shows', async () => {
     delete process.env.API_SATHI_KEY;
-    const r = await call('POST', '/api/vehicles/rc-lookup', { token: B.token, body: { rcNumber: 'KL07AB1234' } });
+    const r = await call('POST', '/api/vehicles/rc-lookup', { token: B.token, body: { rcNumber: 'KL07XX0002' } });
     assert.equal(r.status, 422);
     assert.equal(r.json.code, 'NOT_CONFIGURED');
+    assert.equal((await call('POST', '/api/vehicles/rc-lookup', { token: B.token, body: { rcNumber: 'KL07AB1234' } })).json.cached, true);
     process.env.API_SATHI_KEY = 'live_test_key_for_tests';
+  });
+
+  await t.test('deleting the vehicle deletes its saved record; deleting the account, all of them', async () => {
+    assert.ok(await RcRecord.exists({ userId: A.user.id, rcNumber: 'KL03Q5708' }));
+    assert.equal((await call('DELETE', `/api/vehicles/${jeep._id}`, { token: A.token })).status, 200);
+    assert.equal(await RcRecord.exists({ userId: A.user.id, rcNumber: 'KL03Q5708' }), null);
+    assert.ok(await RcRecord.exists({ userId: A.user.id, rcNumber: 'KL07AB1234' }), 'other records stay');
+
+    assert.ok(await RcRecord.exists({ userId: B.user.id }));
+    assert.equal((await call('DELETE', '/api/auth/delete', { token: B.token })).status, 200);
+    assert.equal(await RcRecord.countDocuments({ userId: B.user.id }), 0);
+    assert.equal(await RcLookup.countDocuments({ userId: B.user.id }), 0);
   });
 
   await t.test('signed out: refused', async () => {

@@ -330,6 +330,9 @@ router.delete('/delete', authenticateToken, async (req, res) => {
     }
 
     await telegram.deleteAccountData(userId);
+    // Saved RC records (owners' names and addresses) and the lookup log.
+    await require('../models/RcRecord').deleteMany({ userId });
+    await require('../models/RcLookup').deleteMany({ userId });
 
     const user = await User.findByIdAndDelete(userId);
     authenticateToken.forgetUser(userId);

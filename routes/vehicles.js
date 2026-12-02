@@ -177,7 +177,10 @@ function rcFailed(res, error) {
 // "2027-08-20", the day itself, whatever the time zone.
 router.post('/rc-lookup', auth, async (req, res) => {
   try {
-    const found = await rc.lookup({ userId: req.user.id, rcNumber: req.body?.rcNumber, source: 'form' });
+    // force: "check VAHAN anyway" (paid), past a saved record still current.
+    const found = await rc.lookup({
+      userId: req.user.id, rcNumber: req.body?.rcNumber, source: 'form', force: req.body?.force === true
+    });
     const { details } = found;
     const dates = {};
     for (const field of rc.DATE_NAMES) dates[field] = ymd(details.dates[field] || null);
@@ -191,7 +194,12 @@ router.post('/rc-lookup', auth, async (req, res) => {
       fuelType: details.fuelType,
       registrationDate: ymd(details.registrationDate),
       dates,
+      owner: found.owner,
+      info: found.info,
       sandbox: found.sandbox,
+      // From the saved record (free), and when it was fetched.
+      cached: found.cached,
+      fetchedAt: found.fetchedAt,
       callId: found.callId
     });
   } catch (error) {
@@ -203,16 +211,48 @@ router.post('/rc-lookup', auth, async (req, res) => {
 // (never older ones); says what changed, what stayed, what VAHAN lacks.
 router.post('/:id/rc-refresh', auth, async (req, res) => {
   try {
-    const result = await rc.refreshVehicle({ userId: req.user.id, vehicleId: req.params.id, source: 'refresh' });
+    const result = await rc.refreshVehicle({
+      userId: req.user.id, vehicleId: req.params.id, source: 'refresh', force: req.body?.force === true
+    });
     res.json({
       vehicle: result.vehicle,
       applied: result.applied,
       sandbox: result.sandbox,
+      cached: result.cached,
+      fetchedAt: result.fetchedAt,
+      owner: result.owner,
       callId: result.callId,
       changes: result.changes.map((c) => ({ field: c.field, from: ymd(c.from), to: ymd(c.to) })),
       same: result.same,
       older: result.older.map((o) => ({ field: o.field, saved: ymd(o.saved), fetched: ymd(o.fetched) })),
       missing: result.missing
+    });
+  } catch (error) {
+    rcFailed(res, error);
+  }
+});
+
+// The vehicle's saved RC record (owner, RTO, insurer...): never a paid
+// lookup. { record: null } until it has one.
+router.get('/:id/rc', auth, async (req, res) => {
+  try {
+    const found = await rc.recordForVehicle({ userId: req.user.id, vehicleId: req.params.id });
+    if (!found) return res.json({ record: null });
+    const dates = {};
+    for (const field of rc.DATE_NAMES) dates[field] = ymd(found.details.dates[field] || null);
+    res.json({
+      record: {
+        rcNumber: found.rcNumber,
+        model: found.details.model,
+        manufacturer: found.details.manufacturer,
+        vehicleClass: found.details.vehicleClass,
+        fuelType: found.details.fuelType,
+        registrationDate: ymd(found.details.registrationDate),
+        dates,
+        owner: found.owner,
+        info: found.info,
+        fetchedAt: found.fetchedAt
+      }
     });
   } catch (error) {
     rcFailed(res, error);
@@ -227,6 +267,8 @@ router.delete('/:id', auth, async (req, res) => {
     if (!vehicle) {
       return res.status(404).json({ message: 'Vehicle not found' });
     }
+    // Its saved RC record holds the owner's name and address: it goes too.
+    await rc.forgetRecord(req.user.id, vehicle.vehicleNumber);
 
     res.json({ message: 'Vehicle deleted successfully' });
   } catch (error) {
