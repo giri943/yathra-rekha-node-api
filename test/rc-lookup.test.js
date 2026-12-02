@@ -192,6 +192,24 @@ test('RC lookup', { skip }, async (t) => {
     assert.equal(rcCalls.length, before);
   });
 
+  await t.test('adding a vehicle already added: told it is a duplicate, nothing paid', async () => {
+    const before = rcCalls.length;
+    const logged = await RcLookup.countDocuments({});
+    for (const typed of ['KL03Q5708', 'kl 03 q 5708', 'KL-03-Q-5708']) {
+      const r = await call('POST', '/api/vehicles/rc-lookup', { token: A.token, body: { rcNumber: typed, force: true } });
+      assert.equal(r.status, 409, typed);
+      assert.equal(r.json.code, 'DUPLICATE');
+      assert.match(r.json.message, /ഇതിനകം ചേർത്തിട്ടുണ്ട്/);
+    }
+    assert.equal(rcCalls.length, before, 'API Sathi never called');
+    assert.equal(await RcLookup.countDocuments({}), logged, 'no paid lookup logged');
+    // Another account without that vehicle may look it up.
+    rcAnswer = live({ insurance_upto: '2027-01-15' });
+    assert.equal((await call('POST', '/api/vehicles/rc-lookup', { token: B.token, body: { rcNumber: 'KL03Q5708' } })).status, 200);
+    await RcRecord.deleteMany({ userId: B.user.id });
+    await RcLookup.deleteMany({ userId: B.user.id });
+  });
+
   await t.test('no record (charged, verified:false): said so, logged', async () => {
     rcAnswer = { status: 200, body: { verified: false, result_code: 103, message: 'No record found' } };
     const r = await call('POST', '/api/vehicles/rc-lookup', { token: A.token, body: { rcNumber: 'KL07ZZ9999' } });

@@ -64,7 +64,8 @@ const MESSAGES = {
   NOT_CONFIGURED: 'RC നോക്കൽ ഇതുവരെ സജ്ജമാക്കിയിട്ടില്ല.',
   DAILY_LIMIT: `ഇന്ന് ${DAILY_LIMIT} തവണ RC നോക്കി. നാളെ വീണ്ടും ശ്രമിക്കൂ.`,
   FAILED: 'RC വിവരം ഇപ്പോൾ കിട്ടിയില്ല. കുറച്ച് കഴിഞ്ഞ് ശ്രമിക്കൂ.',
-  NO_VEHICLE: 'ഈ വാഹനം ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല.'
+  NO_VEHICLE: 'ഈ വാഹനം ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല.',
+  DUPLICATE: 'ഈ നമ്പറിൽ ഒരു വാഹനം ഇതിനകം ചേർത്തിട്ടുണ്ട്. വാഹനങ്ങളുടെ ലിസ്റ്റിൽ അത് തുറന്ന് നോക്കൂ.'
 };
 
 /**
@@ -278,6 +279,18 @@ function anyExpired(dates, today = startOfBusinessToday()) {
   return Object.values(dates).some((d) => d < today);
 }
 
+/**
+ * Whether [userId] already has a vehicle numbered [rc] ("KL03Q5708"),
+ * however it was typed ("KL 03 Q 5708", "kl-03-q-5708"). Compared on every
+ * vehicle's number rather than the stored key, which vehicles saved before
+ * the key existed may lack; an owner has a handful of vehicles.
+ */
+async function alreadyAdded(userId, rc) {
+  const vehicles = await Vehicle.find({ userId })
+    .select('vehicleNumber').setOptions({ excludeClassification: true }).lean();
+  return vehicles.some((v) => normaliseRcNumber(v.vehicleNumber) === rc);
+}
+
 /** The saved record of [rc] for [userId], or null. */
 const savedRecord = (userId, rc) => RcRecord.findOne({ userId, rcNumber: rc }).lean();
 
@@ -334,6 +347,12 @@ function failureCode(error) {
 async function lookup({ userId, rcNumber, vehicleId = null, source, force = false }, options = {}) {
   const rc = normaliseRcNumber(rcNumber);
   if (!rc) throw new RcLookupError('INVALID_NUMBER', { httpStatus: 400 });
+
+  // Adding a vehicle he already has: saving it would fail as a duplicate, so
+  // say so now, before anything is paid for (it once cost a lookup).
+  if (source === 'form' && await alreadyAdded(userId, rc)) {
+    throw new RcLookupError('DUPLICATE', { httpStatus: 409 });
+  }
 
   if (!force) {
     const saved = await savedRecord(userId, rc);
