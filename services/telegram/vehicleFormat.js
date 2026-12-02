@@ -6,6 +6,8 @@
 //   vv:<vehicle>:<yyyymm>        one vehicle, that month
 //   rc:<vehicle>                 fetch its dates from the RC: asks first
 //   rcy:<vehicle> / rcn          yes, fetch / no
+//   rcf:<vehicle>                fetch from VAHAN even though the saved
+//                                record is current (paid)
 
 const {
   escapeHtml, money, MONTHS, monthYear, quote, items, hint, date
@@ -149,11 +151,12 @@ const DATE_LABELS = {
   insuranceExpiry: 'ഇൻഷുറൻസ്', taxDate: 'ടാക്സ്', testDate: 'ടെസ്റ്റ്', pollutionDate: 'പൊള്യൂഷൻ'
 };
 
-/** Asked before a paid lookup. */
+/** Asked before a lookup that may be paid. */
 const rcConfirm = (vehicle) => ({
   text: [
     `🔎 <b>${escapeHtml(vehicle.vehicleNumber)}</b>: RC-ൽ (VAHAN) നിന്ന് തീയതികൾ എടുക്കട്ടെ?`,
-    hint('ഓരോ തവണ നോക്കുമ്പോഴും ഏകദേശം ₹4 ചെലവാകും. പുതിയ തീയതികൾ മാത്രം മാറ്റും.')
+    hint('മുമ്പ് എടുത്ത വിവരത്തിലെ ഒരു രേഖയെങ്കിലും കാലാവധി കഴിഞ്ഞെങ്കിൽ മാത്രം VAHAN-ൽ വീണ്ടും നോക്കും (ഏകദേശം ₹4). ' +
+      'അല്ലെങ്കിൽ സേവ് ചെയ്ത വിവരം, ചെലവില്ല. പുതിയ തീയതികൾ മാത്രം മാറ്റും.')
   ].join('\n'),
   keyboard: {
     inline_keyboard: [[button('✅ എടുക്കൂ', `rcy:${vehicle._id}`), button('വേണ്ട', 'rcn')]]
@@ -164,6 +167,11 @@ const rcConfirm = (vehicle) => ({
  * What the lookup changed. [result] from rcLookup.refreshVehicle: changes,
  * same, older, missing, applied, sandbox, vehicle.
  */
+/** Under an answer from the saved record: ask VAHAN anyway (paid). */
+const rcForceKeyboard = (vehicleId) => ({
+  inline_keyboard: [[button('🔄 VAHAN-ൽ വീണ്ടും നോക്കുക (₹4)', `rcf:${vehicleId}`)]]
+});
+
 function rcResultText(vehicleNumber, result) {
   const saved = result.vehicle || {};
   const lines = [];
@@ -179,8 +187,10 @@ function rcResultText(vehicleNumber, result) {
   for (const field of result.missing) {
     lines.push(`❔ ${DATE_LABELS[field]}: RC-ൽ ഇല്ല`);
   }
+  const owner = result.owner?.name ? `👤 ${escapeHtml(result.owner.name)}` : null;
   const out = [
     `🔎 <b>${escapeHtml(vehicleNumber)}</b> · RC വിവരം`,
+    ...(owner ? [owner] : []),
     quote(lines),
     result.sandbox
       ? '⚠️ <b>ടെസ്റ്റ് കീ:</b> ഇത് സാമ്പിൾ ഡാറ്റയാണ്, യഥാർത്ഥമല്ല. ഒന്നും സേവ് ചെയ്തിട്ടില്ല.'
@@ -189,6 +199,9 @@ function rcResultText(vehicleNumber, result) {
         : hint('പുതിയതായി ഒന്നുമില്ല. ഒന്നും മാറ്റിയിട്ടില്ല.')
   ];
   if (result.older.length) out.push(hint('⏳ = പുതുക്കിയത് VAHAN-ൽ എത്തിയിട്ടില്ല. കുറച്ച് ദിവസം കഴിഞ്ഞ് വീണ്ടും നോക്കാം.'));
+  if (result.cached && result.fetchedAt) {
+    out.push(hint(`💾 ${date(new Date(result.fetchedAt))}-ന് എടുത്ത് സേവ് ചെയ്ത വിവരം: ഒരു രേഖയും കാലാവധി കഴിഞ്ഞിട്ടില്ലാത്തതിനാൽ VAHAN-ൽ വീണ്ടും നോക്കിയില്ല, ചെലവില്ല.`));
+  }
   return out.join('\n');
 }
 
@@ -210,8 +223,8 @@ function parseCallback(data) {
     const m = parseMonth(parts[1]);
     return m && { kind: 'vehicles', ...m };
   }
-  if ((head === 'rc' || head === 'rcy') && parts.length === 2 && ID.test(parts[1])) {
-    return { kind: head === 'rc' ? 'rcAsk' : 'rcYes', vehicleId: parts[1] };
+  if ((head === 'rc' || head === 'rcy' || head === 'rcf') && parts.length === 2 && ID.test(parts[1])) {
+    return { kind: { rc: 'rcAsk', rcy: 'rcYes', rcf: 'rcForce' }[head], vehicleId: parts[1] };
   }
   if (head === 'rcn' && parts.length === 1) return { kind: 'rcNo' };
   if (head === 'vv' && parts.length === 3 && ID.test(parts[1])) {
@@ -226,5 +239,6 @@ module.exports = {
   vehicleText,
   rcConfirm,
   rcResultText,
+  rcForceKeyboard,
   parseCallback
 };
