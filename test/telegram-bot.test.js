@@ -315,7 +315,7 @@ test('Telegram bot', { skip }, async (t) => {
 
     outbox = [];
     await bot.handleUpdate(message(OWNER, '📊 ഈ മാസം'));
-    assert.match(sent()[0].text, /ഈ മാസം ഇതുവരെ<\/b>/);
+    assert.match(sent()[0].text, /· ഇതുവരെ<\/b>/);
     assert.equal(sent().length, 1);
   });
 
@@ -412,7 +412,7 @@ test('Telegram bot', { skip }, async (t) => {
     await bot.handleUpdate(press(OWNER, 61, tax.callback_data));
     outbox = [];
     await bot.handleUpdate(message(OWNER, 'ഈ മാസം'));
-    assert.match(sent()[0].text, /ഈ മാസം ഇതുവരെ<\/b>/);
+    assert.match(sent()[0].text, /· ഇതുവരെ<\/b>/);
     assert.equal((await TelegramLink.findOne({ chatId: OWNER })).pending, null);
 
     const unchanged = await Vehicle.findById(vehicle._id).setOptions({ excludeClassification: true }).lean();

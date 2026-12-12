@@ -417,7 +417,9 @@ async function handleCallback(query) {
 
 async function sendThisMonth(userId, chats) {
   const dashboard = await buildDashboard(userId, {});
-  await sendToChats(chats, fmt.monthMessage(dashboard, { soFar: true }));
+  await sendToChats(chats, fmt.monthMessage(dashboard, { soFar: true }), {
+    reply_markup: fmt.monthKeyboard(dashboard, { soFar: true })
+  });
 }
 
 /** Last month's figures, and each contract's bill as a PDF. */
@@ -428,7 +430,7 @@ async function sendMonthlyReport(userId, chats, now = businessNow()) {
   const dashboard = await buildDashboard(userId, { year, month }, { now });
   const s = dashboard.summary;
   if (s.tripCount === 0 && s.otherExpense === 0) return; // Nothing happened.
-  await sendToChats(chats, fmt.monthMessage(dashboard));
+  await sendToChats(chats, fmt.monthMessage(dashboard), { reply_markup: fmt.monthKeyboard(dashboard) });
   // Then the same month vehicle by vehicle: which one earned, which cost.
   await vehicles.sendVehicleMonth(userId, chats, year, month);
 
