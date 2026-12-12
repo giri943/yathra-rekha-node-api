@@ -132,7 +132,10 @@ test('Telegram: vehicles', { skip }, async (t) => {
     assert.match(text, /^🚙 <b>വാഹനങ്ങൾ · /);
     assert.ok(text.indexOf('KL-07-AB-1234') < text.indexOf('KL-07-CD-5678'), 'the earner first');
     assert.match(text, /<b>KL-07-AB-1234<\/b> · 👍 ലാഭം ₹4,800\n2 ട്രിപ്പ് · ⛽ കി\.മീ-ക്ക് ₹5\.3/);
-    assert.match(text, /💰 ആകെ: /);
+    // The total first; a vehicle that neither ran nor cost anything: one line.
+    assert.match(text, /^🚙 <b>വാഹനങ്ങൾ · .*<\/b>\n\n👍 <b>ലാഭം ₹4,800<\/b> <i>\(ആകെ\)<\/i>\n/);
+    assert.match(text, /💤 ഓടിയില്ല: KL-07-CD-5678/);
+    assert.doesNotMatch(text, /ലാഭം ₹0/, 'no row of zeros');
   });
 
   await t.test('one vehicle: money in, each cost, profit, fuel', async () => {
@@ -140,7 +143,7 @@ test('Telegram: vehicles', { skip }, async (t) => {
     const card = await tap('🚙 KL-07-AB-1234');
     const text = shownText(card);
     assert.match(text, /💵 <b>വരവ്<\/b> · ₹10,000/);
-    assert.match(text, /🧑‍✈️ ഡ്രൈവർക്ക്: ₹1,000\n⛽ ഇന്ധനം: ₹4,200/);
+    assert.match(text, /🧑‍✈️ ഡ്രൈവർ ശമ്പളം: ₹1,000\n⛽ ഇന്ധനം: ₹4,200/);
     assert.match(text, /👍 <b>ലാഭം ₹4,800<\/b>/);
     assert.match(text, /📏 800 കി\.മീ ഓടി\n⛽ കി\.മീ-ക്ക് <b>₹5\.3<\/b> · ലിറ്ററിന് 19 കി\.മീ/);
     assert.doesNotMatch(text, /സർവീസ്/);

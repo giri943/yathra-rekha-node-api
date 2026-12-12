@@ -10,8 +10,9 @@
 //                                record is current (paid)
 
 const {
-  escapeHtml, money, MONTHS, monthYear, quote, items, hint, date
+  escapeHtml, money, MONTHS, monthYear, quote, items, hint, shortDate
 } = require('./format');
+const { businessNow } = require('../../utils/clock');
 
 const ID = /^[a-f0-9]{24}$/;
 
@@ -54,23 +55,34 @@ function monthNav(report, prefix) {
 }
 
 /** All vehicles' month, best first. [report] from vehicleReport.vehicleMonth. */
+/**
+ * All vehicles' month, read at a glance: the total result first, then each
+ * vehicle that ran or cost something, best first. Vehicles that neither ran
+ * nor cost anything share one line at the end ("ഓടിയില്ല"), instead of a
+ * row of "ലാഭം ₹0" each.
+ */
 function vehiclesText(report) {
-  const lines = [
-    `🚙 <b>വാഹനങ്ങൾ · ${monthTitle(report)}</b>`,
-    hint('ഓരോ വാഹനവും എത്ര നേടി, എല്ലാ ചെലവും കഴിഞ്ഞ് എത്ര ബാക്കി'),
-    ''
-  ];
-  const shown = report.vehicles.filter((v) => v.vehicleNumber || v.revenue || v.expense);
-  if (shown.length === 0) {
+  const lines = [`🚙 <b>വാഹനങ്ങൾ · ${monthTitle(report)}</b>`, ''];
+  const listed = report.vehicles.filter((v) => v.vehicleNumber || v.revenue || v.expense);
+  const active = listed.filter((v) => v.tripCount > 0 || v.expense > 0);
+  const idle = listed.filter((v) => v.tripCount === 0 && !v.expense);
+  if (listed.length === 0) {
     lines.push('ആപ്പിൽ വാഹനങ്ങൾ ഒന്നും ചേർത്തിട്ടില്ല.');
   } else {
-    lines.push(quote([items(shown.map((v) => [
-      `<b>${vehicleName(v)}</b> · ${profitLine(v.profit, { bold: false })}`,
-      [`${v.tripCount} ട്രിപ്പ്`, fuelLine(v)].filter(Boolean).join(' · ')
-    ].join('\n')))]));
+    lines.push(`${profitLine(report.totals.profit)} <i>(ആകെ)</i>`);
+    if (report.business > 0) lines.push(hint(`ഒരു വാഹനത്തിനുമല്ലാത്ത ചെലവ് ${money(report.business)} ഉൾപ്പെടെ`));
+    lines.push('');
+    if (active.length > 0) {
+      lines.push(quote([items(active.map((v) => [
+        `<b>${vehicleName(v)}</b> · ${profitLine(v.profit, { bold: false })}`,
+        [`${v.tripCount} ട്രിപ്പ്`, fuelLine(v)].filter(Boolean).join(' · ')
+      ].join('\n')))]));
+    }
+    if (idle.length > 0) {
+      lines.push(`💤 ഓടിയില്ല: ${idle.map((v) => vehicleName(v)).join(', ')}`);
+    }
   }
-  if (report.business > 0) lines.push(`🏢 ഒരു വാഹനത്തിനുമല്ലാത്ത ചെലവ്: ${money(report.business)}`);
-  lines.push(`💰 ആകെ: ${profitLine(report.totals.profit)}`);
+  const shown = listed;
   const warned = report.vehicles.filter((v) => v.fuelWarning);
   if (warned.length) {
     lines.push('', `⚠️ ഇന്ധനച്ചെലവ് പതിവിലും കൂടുതൽ: ${warned.map((v) => `<b>${vehicleName(v)}</b>`).join(', ')}`);
@@ -97,7 +109,7 @@ function vehiclesText(report) {
 function vehicleText(report, v, { rcLookup = false } = {}) {
   const c = v.costs;
   const costLines = [
-    v.driverSalary ? `🧑‍✈️ ഡ്രൈവർക്ക്: ${money(v.driverSalary)}` : null,
+    v.driverSalary ? `🧑‍✈️ ഡ്രൈവർ ശമ്പളം: ${money(v.driverSalary)}` : null,
     c.fuel ? `⛽ ഇന്ധനം: ${money(c.fuel)}` : null,
     c.repairs ? `🔧 റിപ്പയർ, പാർട്സ്: ${money(c.repairs)}` : null,
     c.papers ? `🛡️ ഇൻഷുറൻസ്, ടാക്സ്: ${money(c.papers)}` : null,
@@ -155,8 +167,7 @@ const DATE_LABELS = {
 const rcConfirm = (vehicle) => ({
   text: [
     `🔎 <b>${escapeHtml(vehicle.vehicleNumber)}</b>: RC-ൽ (VAHAN) നിന്ന് തീയതികൾ എടുക്കട്ടെ?`,
-    hint('മുമ്പ് എടുത്ത വിവരത്തിലെ ഒരു രേഖയെങ്കിലും കാലാവധി കഴിഞ്ഞെങ്കിൽ മാത്രം VAHAN-ൽ വീണ്ടും നോക്കും (ഏകദേശം ₹4). ' +
-      'അല്ലെങ്കിൽ സേവ് ചെയ്ത വിവരം, ചെലവില്ല. പുതിയ തീയതികൾ മാത്രം മാറ്റും.')
+    hint('ആവശ്യമെങ്കിൽ മാത്രം VAHAN-ൽ നോക്കും (ഏകദേശം ₹4). പുതിയ തീയതികൾ മാത്രം മാറ്റും.')
   ].join('\n'),
   keyboard: {
     inline_keyboard: [[button('✅ എടുക്കൂ', `rcy:${vehicle._id}`), button('വേണ്ട', 'rcn')]]
@@ -172,7 +183,9 @@ const rcForceKeyboard = (vehicleId) => ({
   inline_keyboard: [[button('🔄 VAHAN-ൽ വീണ്ടും നോക്കുക (₹4)', `rcf:${vehicleId}`)]]
 });
 
-function rcResultText(vehicleNumber, result) {
+function rcResultText(vehicleNumber, result, now = businessNow()) {
+  // Document dates as said, with the year when it isn't this year's.
+  const date = (d) => shortDate(d, now);
   const saved = result.vehicle || {};
   const lines = [];
   for (const c of result.changes) {
@@ -198,9 +211,9 @@ function rcResultText(vehicleNumber, result) {
         ? hint(`${result.changes.length} തീയതി പുതുക്കി സേവ് ചെയ്തു.`)
         : hint('പുതിയതായി ഒന്നുമില്ല. ഒന്നും മാറ്റിയിട്ടില്ല.')
   ];
-  if (result.older.length) out.push(hint('⏳ = പുതുക്കിയത് VAHAN-ൽ എത്തിയിട്ടില്ല. കുറച്ച് ദിവസം കഴിഞ്ഞ് വീണ്ടും നോക്കാം.'));
+  if (result.older.length) out.push(hint('⏳ = പുതുക്കിയത് VAHAN-ൽ എത്തിയിട്ടില്ല; പിന്നീട് നോക്കാം.'));
   if (result.cached && result.fetchedAt) {
-    out.push(hint(`💾 ${date(new Date(result.fetchedAt))}-ന് എടുത്ത് സേവ് ചെയ്ത വിവരം: ഒരു രേഖയും കാലാവധി കഴിഞ്ഞിട്ടില്ലാത്തതിനാൽ VAHAN-ൽ വീണ്ടും നോക്കിയില്ല, ചെലവില്ല.`));
+    out.push(hint(`💾 ${date(new Date(result.fetchedAt))}-ലെ സേവ് ചെയ്ത വിവരം, ചെലവില്ല.`));
   }
   return out.join('\n');
 }
