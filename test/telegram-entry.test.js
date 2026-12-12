@@ -196,14 +196,14 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     const summary = lastSent().text;
     assert.match(summary, /നിരക്ക്: <b>₹475<\/b>/);
     assert.match(summary, /ആദ്യ 5 കി\.മീ ₹300 \+ 7 കി\.മീ × ₹25/);
-    assert.match(summary, /ഡ്രൈവർക്ക്: <b>₹119<\/b> \(25%\)/);
-    assert.match(summary, /ബാക്കി ലാഭം: ₹356/);
+    assert.match(summary, /ഡ്രൈവർ ശമ്പളം: <b>₹119<\/b> \(25%\)/);
+    assert.match(summary, /👍 <b>ലാഭം ₹356<\/b>/);
     assert.match(summary, /\+91 98470 12345/);
 
     await tap('കിഴിവ്');
     await tap('10%');
     assert.match(lastSent().text, /കിഴിവ് 10%: −₹48\n💵 വാങ്ങേണ്ടത്: <b>₹427<\/b>/);
-    assert.match(lastSent().text, /ഡ്രൈവർക്ക്: <b>₹107<\/b>/);
+    assert.match(lastSent().text, /ഡ്രൈവർ ശമ്പളം: <b>₹107<\/b>/);
 
     const summaryId = await tap('ശമ്പളം കൊടുത്തു');
     assert.match(shownText(summaryId), /✅ ഡ്രൈവർക്ക് ശമ്പളം കൊടുത്തു/, 'toggled in place');
@@ -261,7 +261,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     const summary = lastSent().text;
     assert.match(summary, /ABC School/);
     assert.match(summary, /അധിക 6 കി\.മീ × ₹8 = ₹48 ചെലവ്/);
-    assert.match(summary, /ബാക്കി ലാഭം: ₹702/);
+    assert.match(summary, /👍 <b>ലാഭം ₹702<\/b>/);
     assert.ok(!summary.includes('കിഴിവ്'), 'no discount on a contract');
     await tap('സേവ് ചെയ്യുക');
 
@@ -290,7 +290,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     await tap('Girish');
     await tap('ഇന്ന്');
     await tap('കി.മീ ഇല്ലാതെ');
-    assert.match(lastSent().text, /ബാക്കി ലാഭം: ₹750/);
+    assert.match(lastSent().text, /👍 <b>ലാഭം ₹750<\/b>/);
     await tap('സേവ് ചെയ്യുക');
     const trip = await Trip.findOne({ tripType: 'contract', distance: null }).lean();
     assert.ok(trip);
@@ -323,11 +323,11 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     assert.match(lastSent().text, /സംഖ്യ ആയി മനസ്സിലായില്ല/);
     await say('600');
     assert.match(lastSent().text, /നിരക്ക്: <b>₹600<\/b>/);
-    assert.match(lastSent().text, /ഡ്രൈവർക്ക്: <b>₹150<\/b>/);
+    assert.match(lastSent().text, /ഡ്രൈവർ ശമ്പളം: <b>₹150<\/b>/);
 
-    await tap('ഡ്രൈവറുടെ തുക');
+    await tap('✏️ ഡ്രൈവർ ശമ്പളം');
     await say('200');
-    assert.match(lastSent().text, /ഡ്രൈവർക്ക്: <b>₹200<\/b> \(മാറ്റിയത്\)/);
+    assert.match(lastSent().text, /ഡ്രൈവർ ശമ്പളം: <b>₹200<\/b> \(മാറ്റിയത്\)/);
     await tap('കുറിപ്പ്');
     await say('Airport drop');
     await tap('സേവ് ചെയ്യുക');
@@ -466,8 +466,8 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     ]);
     outbox = [];
     await pressData(1, `dl:e:${one._id}`);
-    assert.match(lastSent().text, /ആകെ ₹3,000\) ഡിലീറ്റ് ചെയ്യട്ടെ\?\nഇത് 2 വാഹനങ്ങൾക്ക് വീതിച്ചതാണ്/);
-    await tap('അതെ, ഡിലീറ്റ്');
+    assert.match(lastSent().text, /ആകെ ₹3,000\) നീക്കം ചെയ്യട്ടെ\?\nഇത് 2 വാഹനങ്ങൾക്ക് വീതിച്ചതാണ്/);
+    await tap('അതെ, നീക്കം');
     assert.equal(await Expense.countDocuments({ splitGroup }), 0);
   });
 
@@ -516,11 +516,11 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     const links = details.extra.reply_markup.inline_keyboard.flat().filter((b) => b.url);
     assert.deepEqual(links.map((b) => b.url), ['https://wa.me/919895022222'], 'WhatsApp for the driver; the client gave no number');
 
-    await tap('ഡിലീറ്റ് ചെയ്യുക');
+    await tap('നീക്കം ചെയ്യുക');
     await tap('വേണ്ട');
     assert.equal(await Trip.countDocuments({ clientName: 'Kunjumon' }), 1);
-    await tap('ഡിലീറ്റ് ചെയ്യുക');
-    await tap('അതെ, ഡിലീറ്റ്');
+    await tap('നീക്കം ചെയ്യുക');
+    await tap('അതെ, നീക്കം');
     assert.equal(await Trip.countDocuments({ clientName: 'Kunjumon' }), 0);
   });
 
@@ -548,7 +548,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     assert.match(shownText(listId), /\(11–/, 'the same message shows the next page');
     await tap('ചെലവുകൾ കാണുക');
     assert.match(shownText(listId), /അടുത്തിടെയുള്ള ചെലവുകൾ/);
-    assert.match(shownText(listId), /ഇന്ധനം → <b>₹2,000<\/b>\n\d\d\/\d\d · KL-07-AB-1234/);
+    assert.match(shownText(listId), /ഇന്ധനം → <b>₹2,000<\/b>\n\d{1,2} \S+ · KL-07-AB-1234/);
   });
 
   await t.test('search finds trips and expenses; nothing found says so', async () => {
@@ -573,8 +573,8 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     outbox = [];
     await pressData(1, `o:e:${fuelId}`);
     assert.match(lastSent().text, /20 ലിറ്റർ/);
-    await tap('ഡിലീറ്റ് ചെയ്യുക');
-    await tap('അതെ, ഡിലീറ്റ്');
+    await tap('നീക്കം ചെയ്യുക');
+    await tap('അതെ, നീക്കം');
     assert.equal(await Expense.countDocuments({ _id: fuelId }), 0);
   });
 
@@ -608,12 +608,13 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
 
   await t.test('a driver\'s summary, last trips, and marking paid', async () => {
     outbox = [];
-    await menu('👤 ഡ്രൈവർ');
+    await menu('🧑‍✈️ ഡ്രൈവർ');
     const pickerId = lastSent().message_id;
     await tap('Girish');
     const summary = shownText(pickerId);
     assert.match(summary, /Girish<\/b> · \+91 98765 43210/);
-    assert.match(summary, /കൊടുക്കാനുള്ളത്/);
+    assert.match(summary, /⏳ <b>കൊടുക്കാനുണ്ട്: ₹[\d,]+<\/b>/);
+    assert.match(summary, /📅 \S+ \(ഇതുവരെ\): \d+ ട്രിപ്പ്/, 'this month');
     const waLink = screen.get(pickerId).markup.inline_keyboard.flat().find((b) => b.url);
     assert.equal(waLink.url, 'https://wa.me/919876543210');
 
@@ -685,7 +686,8 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     });
     const now = startOfBusinessToday();
     const thisMonth = (d) => new Date(now.getFullYear(), now.getMonth(), d);
-    const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 10);
+    // Day 1, so "last month up to the same day" includes it whatever today is.
+    const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     await Expense.create([
       { category: 'fuel', amount: 2000, quantity: 20, vehicleId: car._id, expenseDate: thisMonth(1), userId: id },
       { category: 'fuel', amount: 1000, vehicleId: car._id, expenseDate: thisMonth(1), userId: id }, // no litres
@@ -704,22 +706,21 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     const message = lastSent();
     const text = message.text;
     assert.match(text, /\(ഇതുവരെ\)/);
-    assert.match(text, /ആകെ <b>₹7,800<\/b> \(4 ചെലവ്\)/);
-    assert.match(text, /📂 <b>എന്തിനൊക്കെ<\/b> · ₹7,800/);
-    assert.match(text, /🚗 <b>ഏത് വാഹനത്തിന്<\/b> · ₹7,800\n<i>മുകളിലെ അതേ തുക, വാഹനം തിരിച്ച്<\/i>/);
-    assert.ok(text.indexOf('KL 03 Q 5708') < text.indexOf('ഒരു വാഹനത്തിനുമല്ല'), 'vehicles first, the business last');
-    assert.match(text, /⛽ ഇന്ധനം: <b>₹3,000<\/b>\n<i>20 ലിറ്റർ · ലിറ്ററിന് ₹100<\/i>/, 'price per litre from the bills with litres only');
-    assert.match(text, /🔧 അറ്റകുറ്റപ്പണി: <b>₹4,500<\/b>/);
+    // The total first, against last month up to the same day.
+    assert.match(text, /\n\n<b>ആകെ ₹7,800<\/b>\n<i>4 ചെലവ് · കഴിഞ്ഞ മാസം ഇതേ ദിവസം വരെ: ₹9,999 ▼<\/i>/);
+    // Each category with its share; price per litre from the bills with litres only.
+    assert.match(text, /🔧 അറ്റകുറ്റപ്പണി: <b>₹4,500<\/b>\n▓▓▓▓▓▓░░░░ 58%/);
+    assert.match(text, /⛽ ഇന്ധനം: <b>₹3,000<\/b> · 20 ലി, ലിറ്ററിന് ₹100\n▓▓▓▓░░░░░░ 38%/);
+    assert.match(text, /📦 മറ്റുള്ളവ: <b>₹300<\/b>\n░░░░░░░░░░ 4%/);
     assert.ok(text.indexOf('അറ്റകുറ്റപ്പണി') < text.indexOf('ഇന്ധനം'), 'largest first');
-    assert.match(text, /KL 03 Q 5708: <b>₹7,500<\/b>/);
-    assert.match(text, /🏢 ഒരു വാഹനത്തിനുമല്ല: <b>₹300<\/b>/);
-    assert.match(text, /ഡ്രൈവർ ശമ്പളം: ₹700/);
-    assert.match(text, /-ലെ ചെലവ്: ₹9,999/);
+    // The same money by vehicle: vehicles first, the business last.
+    assert.match(text, /🚗 <b>വാഹനം തിരിച്ച്<\/b>\n<blockquote>KL 03 Q 5708: ₹7,500\n🏢 ഒരു വാഹനത്തിനുമല്ല: ₹300<\/blockquote>/);
+    assert.match(text, /<i>ഇതിന് പുറമേ ഡ്രൈവർ ശമ്പളം: ₹700<\/i>/);
     assert.ok(!message.extra.reply_markup.inline_keyboard.flat().some((b) => b.text.includes('▶️')), 'no month after this one');
 
     await tap('◀️', EXP);
     const before = shownText(message.message_id);
-    assert.match(before, /ആകെ <b>₹9,999<\/b> \(1 ചെലവ്\)/, 'the same message shows last month');
+    assert.match(before, /<b>ആകെ ₹9,999<\/b>\n<i>1 ചെലവ് · കഴിഞ്ഞ മാസം: ₹0 ▲<\/i>/, 'the same message shows last month, against the whole month before');
     assert.ok(!before.includes('ഇതുവരെ'));
     await tap('▶️', EXP);
     assert.match(shownText(message.message_id), /₹7,800/);

@@ -16,7 +16,7 @@
 const crypto = require('crypto');
 const api = require('./api');
 const ef = require('./entryFormat');
-const { escapeHtml, date: fmtDate } = require('./format');
+const { escapeHtml, dayWordFull } = require('./format');
 const { safeSend, safeEdit } = require('./send');
 const TelegramLink = require('../../models/TelegramLink');
 const Trip = require('../../models/Trip');
@@ -369,7 +369,7 @@ async function handleText(link, chatId, rawText) {
       const parsed = ef.parseEntryDate(text, today());
       if (parsed.error) return again(parsed.error);
       data.date = dayString(parsed.date);
-      await record(fmtDate(parsed.date));
+      await record(dayWordFull(parsed.date, today()));
       return afterDate(link, chatId);
     }
     case 'startKm': {
@@ -581,7 +581,7 @@ async function handleFlowButton(link, query, { nonce, action, arg }) {
       const day = new Date(startOfToday());
       if (arg === 'y') day.setDate(day.getDate() - 1);
       data.date = dayString(day);
-      await record('📅 തീയതി', `${fmtDate(day)} (${arg === 'y' ? 'ഇന്നലെ' : 'ഇന്ന്'})`);
+      await record('📅 തീയതി', dayWordFull(day, today()));
       return afterDate(link, chatId);
     }
     case 'startKm:skm': {
@@ -919,7 +919,7 @@ async function confirmDelete(link, query, { what, id }) {
     ? (what === 't' ? ef.GONE_TRIP : ef.GONE_EXPENSE)
     : (what === 't' ? ef.DELETED_TRIP : ef.DELETED_EXPENSE);
   await safeEdit(query.message.chat.id, query.message.message_id, text);
-  return deleted ? 'ഡിലീറ്റ് ചെയ്തു' : null;
+  return deleted ? 'നീക്കം ചെയ്തു' : null;
 }
 
 async function declineDelete(query) {
@@ -994,6 +994,13 @@ async function expenseMonth(userId, year, month) {
   const { start, end } = monthRange(year, month);
   const prev = new Date(year, month - 2, 1);
   const before = monthRange(prev.getFullYear(), prev.getMonth() + 1);
+  // While this month is running, last month only up to the same day: the
+  // whole of last month made every running month look cheap.
+  const isCurrent = year === now.getFullYear() && month === now.getMonth() + 1;
+  if (isCurrent) {
+    const lastDay = new Date(prev.getFullYear(), prev.getMonth() + 1, 0).getDate();
+    before.end = new Date(prev.getFullYear(), prev.getMonth(), Math.min(now.getDate(), lastDay), 23, 59, 59, 999);
+  }
   const inMonth = { userId, expenseDate: { $gte: start, $lte: end } };
 
   const [byCategory, byVehicle, salary, previous] = await Promise.all([
@@ -1036,7 +1043,7 @@ async function expenseMonth(userId, year, month) {
   return {
     year,
     month,
-    isCurrent: year === now.getFullYear() && month === now.getMonth() + 1,
+    isCurrent,
     total: byCategory.reduce((sum, c) => sum + c.amount, 0),
     count: byCategory.reduce((sum, c) => sum + c.count, 0),
     categories: byCategory.map((c) => ({
@@ -1048,7 +1055,8 @@ async function expenseMonth(userId, year, month) {
       amount: v.amount
     })),
     driverSalary: salary[0]?.amount || 0,
-    previousTotal: previous[0]?.amount || 0
+    previousTotal: previous[0]?.amount || 0,
+    previousIsToDate: isCurrent
   };
 }
 
@@ -1104,12 +1112,14 @@ async function driverTotals(driver) {
     distance: row?.distance || 0,
     lastTripDate: row?.lastTripDate || null
   }));
-  const [allTime, thisMonth, unpaid] = await Promise.all([
+  const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const [allTime, thisMonth, lastMonth, unpaid] = await Promise.all([
     totalsFor({}),
     totalsFor({ tripDate: { $gte: monthStart } }),
+    totalsFor({ tripDate: { $gte: lastMonthStart, $lt: monthStart } }),
     totalsFor({ driverSalaryPaid: false })
   ]);
-  return { allTime, thisMonth, unpaid };
+  return { allTime, thisMonth, lastMonth, unpaid };
 }
 
 async function driver(link, query, { driverId, action }) {

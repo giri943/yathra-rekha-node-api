@@ -382,6 +382,16 @@ async function handleCallback(query) {
     }
   }
 
+  const extras = fmt.parseMonthExtrasCallback(query.data);
+  if (extras && link) {
+    try {
+      return answer((await sendMonthExtras(link, chatId, extras)) || undefined);
+    } catch (error) {
+      console.error('Month extras failed:', error);
+      return answer('ക്ഷമിക്കണം, ഇപ്പോൾ നടന്നില്ല. ഒന്നുകൂടി ശ്രമിക്കാമോ?');
+    }
+  }
+
   const parsed = fmt.parsePayCallback(query.data);
   if (!parsed || !link) return answer('ക്ഷമിക്കണം, ഇത് ഇപ്പോൾ നടക്കില്ല');
 
@@ -430,13 +440,30 @@ async function sendMonthlyReport(userId, chats, now = businessNow()) {
   const dashboard = await buildDashboard(userId, { year, month }, { now });
   const s = dashboard.summary;
   if (s.tripCount === 0 && s.otherExpense === 0) return; // Nothing happened.
-  await sendToChats(chats, fmt.monthMessage(dashboard), { reply_markup: fmt.monthKeyboard(dashboard) });
+  // The month's bills and drivers' statements wait behind buttons, sent when
+  // tapped: all at once they were ten messages in a row.
+  const { start, end } = monthSpan(year, month);
+  const [contractIds, groups] = await Promise.all([
+    contractsWithTrips(userId, start, end),
+    driverGroups(userId, start, end)
+  ]);
+  await sendToChats(chats, fmt.monthMessage(dashboard), {
+    reply_markup: fmt.monthKeyboard(dashboard, { bills: contractIds.length, statements: groups.length })
+  });
   // Then the same month vehicle by vehicle: which one earned, which cost.
   await vehicles.sendVehicleMonth(userId, chats, year, month);
+}
 
-  const start = new Date(year, month - 1, 1, 0, 0, 0, 0);
-  const end = new Date(year, month, 0, 23, 59, 59, 999);
+const monthSpan = (year, month) => ({
+  start: new Date(year, month - 1, 1, 0, 0, 0, 0),
+  end: new Date(year, month, 0, 23, 59, 59, 999)
+});
+
+/** A month's contract bills as PDFs (Malayalam), to [chats]. Returns how many. */
+async function sendContractBills(userId, chats, year, month) {
+  const { start, end } = monthSpan(year, month);
   const contractIds = await contractsWithTrips(userId, start, end);
+  let sent = 0;
   for (const contractId of contractIds) {
     const bill = await contractBillPdf({ userId, contractId, start, end, lang: 'ml' });
     if (!bill) continue;
@@ -450,9 +477,32 @@ async function sendMonthlyReport(userId, chats, now = businessNow()) {
         console.error('Telegram bill send failed:', error.message);
       }
     }
+    sent += 1;
   }
+  return sent;
+}
 
-  await sendDriverStatements(userId, chats, { year, month, start, end });
+/** The month's trips by driver, paid or not: one statement each. */
+async function driverGroups(userId, start, end) {
+  const trips = await Trip.find({ userId, tripDate: { $gte: start, $lte: end } })
+    .select('tripType clientName driverId driverName driverSalary driverSalaryPaid tripDate distance')
+    .lean();
+  return fmt.groupByDriver(trips);
+}
+
+/**
+ * "📄 കരാർ ബില്ലുകൾ" / "🧑‍✈️ ഡ്രൈവർ കണക്ക്" under the 1st-of-month
+ * report: that month's bills or statements, to the chat that tapped.
+ */
+async function sendMonthExtras(link, chatId, { what, year, month }) {
+  const chats = [{ chatId }];
+  if (what === 'bills') {
+    const sent = await sendContractBills(link.userId, chats, year, month);
+    return sent > 0 ? null : 'ആ മാസം കരാർ ബില്ലുകൾ ഇല്ല';
+  }
+  const { start, end } = monthSpan(year, month);
+  const sent = await sendDriverStatements(link.userId, chats, { year, month, start, end });
+  return sent > 0 ? null : 'ആ മാസം ഡ്രൈവർ കണക്ക് ഇല്ല';
 }
 
 /**
@@ -460,13 +510,10 @@ async function sendMonthlyReport(userId, chats, now = businessNow()) {
  * button that opens WhatsApp to that driver with the summary filled in.
  */
 async function sendDriverStatements(userId, chats, { year, month, start, end }) {
-  const [trips, drivers] = await Promise.all([
-    Trip.find({ userId, tripDate: { $gte: start, $lte: end } })
-      .select('tripType clientName driverId driverName driverSalary driverSalaryPaid tripDate distance')
-      .lean(),
+  const [groups, drivers] = await Promise.all([
+    driverGroups(userId, start, end),
     Driver.find({ userId }).select('name phone').lean()
   ]);
-  const groups = fmt.groupByDriver(trips);
   if (groups.length === 0) return 0;
 
   const byId = new Map(drivers.map((d) => [String(d._id), d]));
@@ -502,8 +549,18 @@ async function sendDriverStatements(userId, chats, { year, month, start, end }) 
 
 /** The day's figures at 8:30 PM, or a nudge when no trip was entered. */
 async function sendEvening(userId, chats, now = businessNow()) {
-  const dashboard = await buildDashboard(userId, {}, { now });
-  await sendToChats(chats, fmt.eveningMessage(dashboard, now));
+  // Yesterday's trips decide whether an idle day gets the reminder (see
+  // fmt.eveningMessage): not on the second idle day running.
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const [dashboard, yesterdayTrips] = await Promise.all([
+    buildDashboard(userId, {}, { now }),
+    Trip.countDocuments({
+      userId,
+      tripDate: { $gte: yesterday, $lt: new Date(now.getFullYear(), now.getMonth(), now.getDate()) }
+    })
+  ]);
+  const text = fmt.eveningMessage(dashboard, now, { yesterdayTrips });
+  if (text) await sendToChats(chats, text);
 }
 
 // ---------------------------------------------------------------- incoming
