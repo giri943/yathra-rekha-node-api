@@ -206,40 +206,65 @@ test('paid button, confirmation and the settled message', () => {
   assert.equal(fmt.parsePayCallback(undefined), null);
 });
 
-test('month message: figures, loss worded as loss, top clients and vehicles', () => {
+test('month message: the result first, the action next, the rest folded', () => {
   const dashboard = {
     year: 2026,
-    month: 10,
-    today: { tripCount: 2, revenue: 3000 },
+    month: 12,
+    previousIsToDate: true,
+    today: { tripCount: 0, revenue: 0 },
     summary: {
-      tripCount: 42, contractTripCount: 30, savariTripCount: 12,
-      revenue: 120000, driverSalary: 30000, otherExpense: 95000, profit: -5000
+      tripCount: 3, contractTripCount: 2, savariTripCount: 1,
+      revenue: 4800, driverSalary: 1200, otherExpense: 2000, profit: 1600
     },
-    unpaidDriverSalary: { amount: 1500, tripCount: 2 },
-    clients: [{ clientName: 'ABC School', revenue: 60000, tripCount: 20 }],
-    vehicles: [{ vehicleNumber: 'KL-07-AB-1234', tripCount: 30, profit: 20000 }]
+    previous: { tripCount: 2, otherExpense: 500, profit: 1200 },
+    unpaidDriverSalary: { amount: 450, tripCount: 1 },
+    clients: [{ clientName: 'സെന്റ് മേരീസ് സ്കൂൾ', revenue: 3600, tripCount: 2 }],
+    vehicles: [{ vehicleNumber: 'KL 07 CD 1045', tripCount: 1, profit: 1350 }]
   };
 
-  const report = fmt.monthMessage(dashboard);
-  assert.match(report, /^📊 <b>ഒക്ടോബർ 2026-ലെ കണക്ക് റെഡി!<\/b>/);
-  assert.match(report, /\n<i>42 ട്രിപ്പ് \(കരാർ 30, സവാരി 12\)<\/i>\n/, 'the trips, under the title');
-  // The money as one card: income, the two costs, then the result.
-  assert.ok(report.includes([
-    '<blockquote>💰 വരുമാനം: <b>₹1,20,000</b>',
-    '🧑‍✈️ ഡ്രൈവർ ശമ്പളം: ₹30,000',
-    '🧾 മറ്റ് ചെലവുകൾ: ₹95,000',
+  // The month so far, as the owner's own example reads now.
+  assert.equal(fmt.monthMessage(dashboard, { soFar: true }), [
+    '📊 <b>ഡിസംബർ 2026 · ഇതുവരെ</b>',
     '',
-    'ആകെ <b>₹5,000 നഷ്ടം</b> 🔻</blockquote>'
-  ].join('\n')));
-  assert.ok(report.includes('🏆 <b>കൂടുതൽ ഓട്ടം തന്നവർ</b>\n<blockquote><b>ABC School</b>\n₹60,000 · 20 ട്രിപ്പ്</blockquote>'));
-  assert.ok(report.includes('🚗 <b>വാഹനങ്ങൾ</b>\n<blockquote><b>KL-07-AB-1234</b>\n30 ട്രിപ്പ് · ₹20,000 ലാഭം</blockquote>'));
-  assert.doesNotMatch(report, /ഇന്ന് ഇതുവരെ/);
-  assert.doesNotMatch(report, /ഇനിയും കൊടുക്കാനുണ്ട്/);
+    '👍 <b>ലാഭം ₹1,600</b>',
+    '<i>₹4,800 വരവ് − ₹3,200 ചെലവ്</i>',
+    '<i>കഴിഞ്ഞ മാസം ഇതേ ദിവസം വരെ: ലാഭം ₹1,200 ▲</i>',
+    '',
+    '⏳ ഡ്രൈവർക്ക് കൊടുക്കാനുണ്ട്: <b>₹450</b>',
+    '',
+    '<blockquote expandable>🚕 3 ട്രിപ്പ് · കരാർ 2 · സവാരി 1',
+    '☀️ ഇന്ന്: 0 ട്രിപ്പ്',
+    '🧑‍✈️ ഡ്രൈവർ ശമ്പളം: ₹1,200',
+    '🧾 മറ്റ് ചെലവ്: ₹2,000',
+    '🏆 കൂടുതൽ ഓട്ടം: സെന്റ് മേരീസ് സ്കൂൾ ₹3,600</blockquote>'
+  ].join('\n'));
+  assert.deepEqual(fmt.monthKeyboard(dashboard, { soFar: true }).inline_keyboard.flat().map((b) => b.callback_data),
+    ['v:202612', 'x:202612', 'm:salary']);
 
-  const soFar = fmt.monthMessage(dashboard, { soFar: true });
-  assert.match(soFar, /^📊 <b>ഈ മാസം ഇതുവരെ<\/b> \(ഒക്ടോബർ 2026\)/);
-  assert.match(soFar, /☀️ ഇന്ന് ഇതുവരെ: 2 ട്രിപ്പ്, ₹3,000/);
-  assert.match(soFar, /ശമ്പളം ഇനിയും കൊടുക്കാനുണ്ട്: <b>₹1,500<\/b> \(2 ട്രിപ്പ്\)/);
+  // The 1st-of-month report: a whole month, no "today", no salary line;
+  // vehicles follow in their own message, so only the expenses button.
+  const report = fmt.monthMessage({ ...dashboard, previousIsToDate: false });
+  assert.match(report, /^📊 <b>ഡിസംബർ 2026-ലെ കണക്ക്<\/b>\n\n👍 <b>ലാഭം ₹1,600<\/b>/);
+  assert.match(report, /<i>കഴിഞ്ഞ മാസം: ലാഭം ₹1,200 ▲<\/i>/);
+  assert.doesNotMatch(report, /ഇന്ന്|കൊടുക്കാനുണ്ട്|KL 07 CD 1045/);
+  assert.deepEqual(fmt.monthKeyboard(dashboard).inline_keyboard.flat().map((b) => b.callback_data), ['x:202612']);
+
+  // A loss reads as one, in the same place; worse than last month: ▼.
+  const loss = fmt.monthMessage({
+    ...dashboard,
+    summary: { ...dashboard.summary, driverSalary: 3000, otherExpense: 2400, profit: -600 },
+    unpaidDriverSalary: { amount: 0, tripCount: 0 }
+  }, { soFar: true });
+  assert.match(loss, /\n🔻 <b>നഷ്ടം ₹600<\/b>\n<i>₹4,800 വരവ് − ₹5,400 ചെലവ്<\/i>\n<i>കഴിഞ്ഞ മാസം ഇതേ ദിവസം വരെ: ലാഭം ₹1,200 ▼<\/i>/);
+  assert.doesNotMatch(loss, /കൊടുക്കാനുണ്ട്/, 'nothing owed, no line');
+
+  // Nothing yet this month: said plainly, no zeros. No last month: no line.
+  const empty = fmt.monthMessage({
+    ...dashboard,
+    summary: { tripCount: 0, contractTripCount: 0, savariTripCount: 0, revenue: 0, driverSalary: 0, otherExpense: 0, profit: 0 }
+  }, { soFar: true });
+  assert.match(empty, /ഈ മാസം ഇതുവരെ ട്രിപ്പോ ചെലവോ ചേർത്തിട്ടില്ല/);
+  assert.doesNotMatch(fmt.monthMessage({ ...dashboard, previous: { tripCount: 0, otherExpense: 0, profit: 0 } }, { soFar: true }), /കഴിഞ്ഞ മാസം/);
 });
 
 test('chat name from Telegram', () => {

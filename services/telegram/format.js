@@ -534,55 +534,80 @@ function resultWords(amount) {
     : `<b>${money(amount)} ലാഭം</b> 👍`;
 }
 
+/** "ലാഭം ₹1,600" or "നഷ്ടം ₹600", plain. */
+const profitPlain = (amount) => (amount < 0 ? `നഷ്ടം ${money(-amount)}` : `ലാഭം ${money(amount)}`);
+
 /**
- * A month's figures from buildDashboard. [soFar] for the running month
- * (the "ഈ മാസം" button), which also shows today.
+ * A month's figures from buildDashboard, built to be read at a glance: the
+ * result first, the one thing to do next, and the rest folded away (one tap
+ * opens it). Vehicles are a button: the 🚙 screen shows them in full.
+ * [soFar] for the running month (the "ഈ മാസം" button), which also shows
+ * today and the salary still owed.
  */
 function monthMessage(dashboard, { soFar = false } = {}) {
   const s = dashboard.summary;
   const title = monthYear(dashboard.year, dashboard.month);
   const lines = [
-    soFar
-      ? `📊 <b>ഈ മാസം ഇതുവരെ</b> (${title})`
-      : `📊 <b>${title}-ലെ കണക്ക് റെഡി!</b>`,
-    hint(`${s.tripCount} ട്രിപ്പ്${tripKinds(s)}`),
+    soFar ? `📊 <b>${title} · ഇതുവരെ</b>` : `📊 <b>${title}-ലെ കണക്ക്</b>`,
     ''
   ];
 
-  if (soFar) {
-    const t = dashboard.today;
-    lines.push(`☀️ ഇന്ന് ഇതുവരെ: ${t.tripCount} ട്രിപ്പ്, ${money(t.revenue)}`, '');
+  if (s.tripCount === 0 && s.otherExpense === 0) {
+    lines.push(soFar ? 'ഈ മാസം ഇതുവരെ ട്രിപ്പോ ചെലവോ ചേർത്തിട്ടില്ല.' : 'ആ മാസം ട്രിപ്പോ ചെലവോ ഒന്നുമില്ല.');
+    return lines.join('\n');
   }
 
-  lines.push(quote([
-    `💰 വരുമാനം: <b>${money(s.revenue)}</b>`,
-    `🧑‍✈️ ഡ്രൈവർ ശമ്പളം: ${money(s.driverSalary)}`,
-    `🧾 മറ്റ് ചെലവുകൾ: ${money(s.otherExpense)}`,
-    '',
-    `ആകെ ${resultWords(s.profit)}`
-  ]));
+  // The answer, first and bold; how it was reached, small, under it.
+  lines.push(s.profit < 0 ? `🔻 <b>നഷ്ടം ${money(-s.profit)}</b>` : `👍 <b>ലാഭം ${money(s.profit)}</b>`);
+  lines.push(hint(`${money(s.revenue)} വരവ് − ${money(s.driverSalary + s.otherExpense)} ചെലവ്`));
 
+  // Against last month: up to the same day while this month is running.
+  const p = dashboard.previous;
+  if (p && (p.tripCount > 0 || p.otherExpense > 0)) {
+    const arrow = s.profit > p.profit ? ' ▲' : s.profit < p.profit ? ' ▼' : '';
+    const when = dashboard.previousIsToDate ? 'കഴിഞ്ഞ മാസം ഇതേ ദിവസം വരെ' : 'കഴിഞ്ഞ മാസം';
+    lines.push(hint(`${when}: ${profitPlain(p.profit)}${arrow}`));
+  }
+
+  // The one thing to do.
   const unpaid = dashboard.unpaidDriverSalary;
   if (soFar && unpaid && unpaid.amount > 0) {
-    lines.push(`⏳ ശമ്പളം ഇനിയും കൊടുക്കാനുണ്ട്: <b>${money(unpaid.amount)}</b> (${unpaid.tripCount} ട്രിപ്പ്)`);
+    lines.push('', `⏳ ഡ്രൈവർക്ക് കൊടുക്കാനുണ്ട്: <b>${money(unpaid.amount)}</b>`);
   }
 
-  const clients = (dashboard.clients || []).slice(0, 3);
-  if (clients.length > 0) {
-    lines.push('', '🏆 <b>കൂടുതൽ ഓട്ടം തന്നവർ</b>', quote([items(clients.map((c) =>
-      `<b>${escapeHtml(c.clientName)}</b>\n${money(c.revenue)} · ${c.tripCount} ട്രിപ്പ്`
-    ))]));
-  }
-
-  const vehicles = (dashboard.vehicles || []).slice(0, 3);
-  if (vehicles.length > 0) {
-    lines.push('', '🚗 <b>വാഹനങ്ങൾ</b>', quote([items(vehicles.map((v) => {
-      const word = v.profit < 0 ? 'നഷ്ടം 🔻' : 'ലാഭം';
-      return `<b>${escapeHtml(v.vehicleNumber)}</b>\n${v.tripCount} ട്രിപ്പ് · ${money(Math.abs(v.profit))} ${word}`;
-    }))]));
-  }
+  // The rest, folded: the first lines show, "show more" opens it.
+  const kinds = s.contractTripCount > 0 && s.savariTripCount > 0
+    ? ` · കരാർ ${s.contractTripCount} · സവാരി ${s.savariTripCount}`
+    : tripKinds(s);
+  const top = (dashboard.clients || [])[0];
+  const details = [
+    `🚕 ${s.tripCount} ട്രിപ്പ്${kinds}`,
+    soFar && dashboard.today ? `☀️ ഇന്ന്: ${dashboard.today.tripCount} ട്രിപ്പ്${dashboard.today.revenue > 0 ? `, ${money(dashboard.today.revenue)}` : ''}` : null,
+    `🧑‍✈️ ഡ്രൈവർ ശമ്പളം: ${money(s.driverSalary)}`,
+    `🧾 മറ്റ് ചെലവ്: ${money(s.otherExpense)}`,
+    top ? `🏆 കൂടുതൽ ഓട്ടം: ${escapeHtml(top.clientName)} ${money(top.revenue)}` : null
+  ];
+  lines.push('', quote(details, { fold: true }));
 
   return lines.join('\n');
+}
+
+/**
+ * The buttons under a month's figures: that month's vehicles and expenses,
+ * and, while salary is owed, paying it. The 1st-of-month report is followed
+ * by the vehicles message itself, so it offers only the expenses.
+ */
+function monthKeyboard(dashboard, { soFar = false } = {}) {
+  const period = `${dashboard.year}${String(dashboard.month).padStart(2, '0')}`;
+  const expenses = { text: '🧾 ചെലവുകൾ', callback_data: `x:${period}` };
+  const rows = soFar
+    ? [[{ text: '🚙 വാഹനങ്ങൾ', callback_data: `v:${period}` }, expenses]]
+    : [[expenses]];
+  const unpaid = dashboard.unpaidDriverSalary;
+  if (soFar && unpaid && unpaid.amount > 0) {
+    rows.push([{ text: '💰 ശമ്പളം കൊടുക്കാൻ', callback_data: 'm:salary' }]);
+  }
+  return { inline_keyboard: rows };
 }
 
 // --------------------------------------------------------- driver statement
@@ -839,6 +864,7 @@ module.exports = {
   alreadyPaidText,
   parsePayCallback,
   monthMessage,
+  monthKeyboard,
   WELCOME,
   welcomeText,
   NOT_LINKED,
