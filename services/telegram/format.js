@@ -107,6 +107,65 @@ const date = (d) => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYea
 const dayMonth = (d) => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
 const monthYear = (year, month) => `${MONTHS[month - 1]} ${year}`;
 
+// ------------------------------------------------------------ dates, said
+//
+// Dates are written the way he says them, not as numbers: "ഇന്ന്",
+// "ഇന്നലെ", the weekday within the week, "12 നവം" within the year, and the
+// year only when it is another year. "01/10" could be 1 October or 10
+// January; "1 ഒക്ടോ" cannot. Typed-in examples ("17/11/2027") stay numeric:
+// that is how he types them.
+
+const MONTHS_SHORT = [
+  'ജനു', 'ഫെബ്രു', 'മാർച്ച്', 'ഏപ്രിൽ', 'മേയ്', 'ജൂൺ',
+  'ജൂലൈ', 'ഓഗ', 'സെപ്റ്റ', 'ഒക്ടോ', 'നവം', 'ഡിസം'
+];
+const WEEKDAYS = ['ഞായർ', 'തിങ്കൾ', 'ചൊവ്വ', 'ബുധൻ', 'വ്യാഴം', 'വെള്ളി', 'ശനി'];
+
+/** "12 നവം"; "12 നവം 2025" when not [today]'s year. */
+function shortDate(d, today) {
+  const sameYear = today && d.getFullYear() === today.getFullYear();
+  return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}${sameYear ? '' : ` ${d.getFullYear()}`}`;
+}
+
+/**
+ * A day as said: "ഇന്ന്", "ഇന്നലെ", "നാളെ", the weekday for the rest of
+ * the week gone by, else [shortDate].
+ */
+function dayWord(d, today) {
+  const days = daysBetween(d, today); // past: positive
+  if (days === 0) return 'ഇന്ന്';
+  if (days === 1) return 'ഇന്നലെ';
+  if (days === -1) return 'നാളെ';
+  if (days > 1 && days < 7) return WEEKDAYS[d.getDay()];
+  return shortDate(d, today);
+}
+
+/** [dayWord] with the date beside the relative word: "ഇന്ന്, 12 ഡിസം". */
+function dayWordFull(d, today) {
+  const word = dayWord(d, today);
+  const plain = shortDate(d, today);
+  return word === plain ? plain : `${word}, ${plain}`;
+}
+
+/** First to last day of a run of trips: "ഇന്ന്", "3 – 12 നവം", "28 ഒക്ടോ – ഇന്ന്". */
+function dayRange(first, last, today) {
+  if (daysBetween(first, last) === 0) return dayWord(first, today);
+  const a = dayWord(first, today);
+  const b = dayWord(last, today);
+  // "3 – 12 നവം" when both are plain dates in one month.
+  const sameMonth = first.getMonth() === last.getMonth() && first.getFullYear() === last.getFullYear();
+  if (sameMonth && a === shortDate(first, today) && b === shortDate(last, today)) {
+    return `${first.getDate()} – ${b}`;
+  }
+  return `${a} – ${b}`;
+}
+
+/** The last four characters of a registration: "…1234", for short buttons. */
+const plateTail = (vehicleNumber) => {
+  const plain = String(vehicleNumber || '').replace(/[^A-Za-z0-9]/g, '');
+  return plain.length > 4 ? `…${plain.slice(-4)}` : plain;
+};
+
 function time(d) {
   const hours = d.getHours();
   return `${hours % 12 || 12}:${pad(d.getMinutes())} ${hours < 12 ? 'AM' : 'PM'}`;
@@ -239,6 +298,13 @@ function contractsDue(contracts, today, { all = false } = {}) {
   return due.sort((a, b) => a.daysLeft - b.daysLeft);
 }
 
+/** The day [daysLeft] before [target]: the "today" a reminder was made on. */
+function todayOf(target, daysLeft) {
+  const d = new Date(target);
+  d.setDate(d.getDate() - daysLeft);
+  return d;
+}
+
 function contractWords(daysLeft) {
   if (daysLeft > 1) return `${daysLeft} ദിവസത്തിൽ തീരും`;
   if (daysLeft === 1) return 'നാളെ തീരും';
@@ -262,7 +328,8 @@ function documentsMessage(due, { all = false, contracts = [] } = {}) {
     const expired = due.filter((d) => d.daysLeft < 0);
     const upcoming = due.filter((d) => d.daysLeft >= 0);
     const line = (d, mark = '') =>
-      `${mark}<b>${escapeHtml(d.vehicleNumber)}</b>-ന്റെ ${d.label}\n${dueWords(d.daysLeft)} (${date(d.expiry)})`;
+      `${mark}<b>${escapeHtml(d.vehicleNumber)}</b>-ന്റെ ${d.label}\n` +
+      `${dueWords(d.daysLeft)} (${shortDate(d.expiry, todayOf(d.expiry, d.daysLeft))})`;
     const parts = ['🚗 <b>വാഹന രേഖകൾ</b>'];
     if (expired.length > 0) {
       parts.push(
@@ -280,16 +347,16 @@ function documentsMessage(due, { all = false, contracts = [] } = {}) {
         quote([items(upcoming.map((d) => line(d, d.daysLeft <= 7 ? '🟠 ' : '🟡 ')))])
       );
     }
-    parts.push('', hint('പുതുക്കിക്കഴിഞ്ഞാൽ താഴെ "പുതുക്കി" അമർത്തി പുതിയ തീയതി പറഞ്ഞാൽ മതി, ബാക്കി ഞാൻ നോക്കിക്കോളാം.'));
+    parts.push('', hint('പുതുക്കിയാൽ താഴെ "പുതുക്കി" അമർത്തി പുതിയ തീയതി അയച്ചാൽ മതി.'));
     sections.push(parts.join('\n'));
   }
   if (contracts.length > 0) {
     sections.push([
       `📄 <b>തീരാറായ കരാറുകൾ</b> (${contracts.length})`,
       quote([items(contracts.map((c) =>
-        `<b>${escapeHtml(c.name)}</b>\n${contractWords(c.daysLeft)} (${date(c.endDate)})`
+        `<b>${escapeHtml(c.name)}</b>\n${contractWords(c.daysLeft)} (${shortDate(c.endDate, todayOf(c.endDate, c.daysLeft))})`
       ))]),
-      hint('തുടരുന്നുണ്ടെങ്കിൽ ക്ലയന്റുമായി സംസാരിച്ച്, ആപ്പിൽ കരാറിന്റെ പുതിയ അവസാന തീയതി ചേർത്താൽ മതി.')
+      hint('തുടരുന്നെങ്കിൽ ആപ്പിൽ കരാറിന്റെ പുതിയ അവസാന തീയതി ചേർക്കൂ.')
     ].join('\n'));
   }
   return sections.join('\n\n');
@@ -314,15 +381,16 @@ function renewKeyboard(due, { rcLookup = false } = {}) {
   const rows = due
     .filter((d) => d.vehicleId && CODE_FOR_FIELD[d.field])
     .slice(0, 20)
+    // Short ("…1234"), so the whole label fits a small phone's button.
     .map((d) => [{
-      text: `🔄 ${d.vehicleNumber} ${d.label} പുതുക്കി`,
+      text: `🔄 ${plateTail(d.vehicleNumber)} ${d.label} പുതുക്കി`,
       callback_data: `ren:${CODE_FOR_FIELD[d.field]}:${d.vehicleId}`
     }]);
   if (rcLookup) {
     const vehicles = new Map();
     for (const d of due) if (d.vehicleId && !vehicles.has(d.vehicleId)) vehicles.set(d.vehicleId, d.vehicleNumber);
     for (const [id, number] of [...vehicles].slice(0, 10)) {
-      rows.push([{ text: `🔎 ${number}: RC-ൽ നിന്ന് തീയതികൾ എടുക്കുക`, callback_data: `rc:${id}` }]);
+      rows.push([{ text: `🔎 ${plateTail(number)} RC-ൽ നോക്കുക`, callback_data: `rc:${id}` }]);
     }
   }
   return rows.length > 0 ? { inline_keyboard: rows } : null;
@@ -392,7 +460,7 @@ const renewConfirmKeyboard = (nonce) => ({
 });
 
 const renewDoneText = (vehicleNumber, field, value, by) =>
-  `✅ ശരി! <b>${escapeHtml(vehicleNumber)}-ന്റെ ${documentLabel(field)}</b> ${date(value)} വരെ പുതുക്കി` +
+  `✅ ശരി! <b>${escapeHtml(vehicleNumber)}-ന്റെ ${documentLabel(field)}</b> ${longDate(value)} വരെ പുതുക്കി` +
   (by ? ` · ${escapeHtml(by)}` : '') +
   '\nഇനി ആ തീയതി അടുക്കുമ്പോൾ ഓർമ്മിപ്പിക്കാം.';
 
@@ -404,21 +472,53 @@ const isCancelWord = (text) => /^(വേണ്ട|cancel|\/cancel|no)$/i.test(St
 
 // ------------------------------------------------------------------ salary
 
-function tripDay(tripDate, today) {
-  const days = daysBetween(tripDate, today);
-  if (days === 0) return 'ഇന്ന്';
-  if (days === 1) return 'ഇന്നലെ';
-  return dayMonth(tripDate);
-}
-
 function tripLine(trip, today) {
   const kind = trip.tripType === 'contract'
     ? 'കരാർ'
     : `സവാരി${trip.distance ? `, ${Math.round(trip.distance)} കി.മീ` : ''}`;
   const vehicle = trip.vehicleNumber ? ` · ${escapeHtml(trip.vehicleNumber)}` : '';
-  return `<b>${tripDay(new Date(trip.tripDate), today)}</b> · ${escapeHtml(trip.clientName || '—')}\n` +
+  return `<b>${dayWord(new Date(trip.tripDate), today)}</b> · ${escapeHtml(trip.clientName || '—')}\n` +
     `${kind}${vehicle} → <b>${money(trip.driverSalary)}</b>`;
 }
+
+/**
+ * A driver's trips in groups: a contract's daily runs together (a school run
+ * every day for a month was 22 lines of the same thing), each savari trip on
+ * its own. Groups ordered by their latest trip, oldest first, so trimming
+ * from the front drops only what is really old.
+ */
+function groupEntries(trips) {
+  const runs = new Map();
+  const entries = [];
+  for (const trip of trips) {
+    if (trip.tripType === 'contract') {
+      const key = String(trip.clientName || '').trim().toLowerCase();
+      if (!runs.has(key)) {
+        runs.set(key, []);
+        entries.push(runs.get(key));
+      }
+      runs.get(key).push(trip);
+    } else {
+      entries.push([trip]);
+    }
+  }
+  const latest = (entry) => Math.max(...entry.map((t) => new Date(t.tripDate).getTime()));
+  return entries.sort((a, b) => latest(a) - latest(b));
+}
+
+/** One group as two lines: a contract's runs as "ABC School · കരാർ × 22". */
+function entryLine(entry, today) {
+  if (entry.length === 1) return tripLine(entry[0], today);
+  const first = entry[0];
+  const last = entry[entry.length - 1];
+  const amount = entry.reduce((sum, t) => sum + (t.driverSalary || 0), 0);
+  const vehicles = new Set(entry.map((t) => t.vehicleNumber).filter(Boolean));
+  const vehicle = vehicles.size === 1 ? ` · ${escapeHtml([...vehicles][0])}` : '';
+  return `<b>${escapeHtml(first.clientName || '—')}</b> · കരാർ × ${entry.length}\n` +
+    `${dayRange(new Date(first.tripDate), new Date(last.tripDate), today)}${vehicle} → <b>${money(amount)}</b>`;
+}
+
+const groupedTripLines = (trips, today) => groupEntries(trips).map((entry) => entryLine(entry, today));
 
 /**
  * Groups unpaid trips by driver (by id; by name for trips from before driver
@@ -443,34 +543,38 @@ function groupByDriver(trips) {
   return [...groups.values()].sort((a, b) => b.amount - a.amount);
 }
 
-/** One driver's pending salary, with every trip it is for. */
+/**
+ * One driver's pending salary: the amount first, how many trips and over
+ * which days, then the trips, grouped.
+ */
 function salaryMessage(group, today) {
-  const older = group.trips.filter((t) => daysBetween(new Date(t.tripDate), today) > 0).length;
-  const count = `${group.trips.length} ട്രിപ്പിന്റേത്` +
-    (older > 0 && older < group.trips.length ? `, അതിൽ ${older} എണ്ണം മുമ്പത്തെ ദിവസങ്ങളിലേത്` : '');
+  const first = new Date(group.trips[0].tripDate);
+  const last = new Date(group.trips[group.trips.length - 1].tripDate);
+  const count = `${group.trips.length} ട്രിപ്പ് · ${dayRange(first, last, today)}`;
 
-  const shown = group.trips.slice(-MAX_TRIP_LINES);
-  const hidden = group.trips.slice(0, group.trips.length - shown.length);
-  const lines = shown.map((t) => tripLine(t, today));
+  const entries = groupEntries(group.trips);
+  const shown = entries.slice(-MAX_TRIP_LINES);
+  const hidden = entries.slice(0, entries.length - shown.length).flat();
+  const lines = shown.map((entry) => entryLine(entry, today));
   if (hidden.length > 0) {
     const hiddenAmount = hidden.reduce((sum, t) => sum + (t.driverSalary || 0), 0);
     lines.unshift(`…പഴയ ${hidden.length} ട്രിപ്പ് കൂടി → <b>${money(hiddenAmount)}</b>`);
   }
 
   return [
-    `💰 <b>${escapeHtml(group.driverName)}-ന് ${money(group.amount)}</b> കൊടുക്കാനുണ്ട്`,
+    `⏳ <b>${escapeHtml(group.driverName)}-ന് ${money(group.amount)}</b> കൊടുക്കാനുണ്ട്`,
     hint(count),
     '',
-    // More than a couple of trips fold, so the paid button stays in view.
-    quote([items(lines)], { fold: lines.length > 2 })
+    // More than a few lines fold, so the paid button stays in view.
+    quote([items(lines)], { fold: lines.length > 3 })
   ].join('\n');
 }
 
 function salaryHeader(groups) {
   const total = groups.reduce((sum, g) => sum + g.amount, 0);
   const who = groups.length === 1 ? 'ഒരാൾക്ക്' : `${groups.length} പേർക്ക്`;
-  return `💰 <b>${who} ശമ്പളം കൊടുക്കാനുണ്ട്</b>, ആകെ <b>${money(total)}</b>.\n\n` +
-    hint('കൊടുത്തു കഴിഞ്ഞാൽ ഓരോരുത്തരുടെയും താഴെയുള്ള ബട്ടൺ ഒന്ന് അമർത്തിയാൽ മതി.');
+  return `⏳ <b>${who} ശമ്പളം കൊടുക്കാനുണ്ട്</b> · ആകെ <b>${money(total)}</b>\n` +
+    hint('കൊടുത്താൽ ഓരോരുത്തരുടെയും ബട്ടൺ അമർത്തൂ.');
 }
 
 const NO_SALARY_PENDING = '✅ ആർക്കും ശമ്പളം ബാക്കിയില്ല. എല്ലാം തീർത്തു 👍';
@@ -497,7 +601,7 @@ function settledText(notice, { amount, by, at }) {
     ? `\n(ബാക്കി ട്രിപ്പുകൾ നേരത്തെ ആപ്പിൽ കൊടുത്തതായി ചേർത്തിരുന്നു.)`
     : '';
   return `${notice.text}\n\n✅ <b>${money(amount)} കൊടുത്തു</b>, കണക്കിൽ ചേർത്തു 👍` +
-    `\n${dayMonth(at)} ${time(at)}` +
+    `\n${shortDate(at, at)}, ${time(at)}` +
     (by ? ` · ${escapeHtml(by)}` : '') + partial;
 }
 
@@ -525,13 +629,6 @@ function tripKinds({ tripCount, contractTripCount = 0, savariTripCount = 0 }) {
   const kind = contractTripCount > 0 ? 'കരാർ' : savariTripCount > 0 ? 'സവാരി' : '';
   if (!kind) return '';
   return tripCount > 1 ? ` (എല്ലാം ${kind})` : ` (${kind})`;
-}
-
-/** "₹3,150 ലാഭം 👍" or "₹600 നഷ്ടം 🔻", bold. */
-function resultWords(amount) {
-  return amount < 0
-    ? `<b>${money(-amount)} നഷ്ടം</b> 🔻`
-    : `<b>${money(amount)} ലാഭം</b> 👍`;
 }
 
 /** "ലാഭം ₹1,600" or "നഷ്ടം ₹600", plain. */
@@ -595,9 +692,11 @@ function monthMessage(dashboard, { soFar = false } = {}) {
 /**
  * The buttons under a month's figures: that month's vehicles and expenses,
  * and, while salary is owed, paying it. The 1st-of-month report is followed
- * by the vehicles message itself, so it offers only the expenses.
+ * by the vehicles message itself, so it offers the expenses, and the
+ * month's contract bills and drivers' statements ([bills], [statements]:
+ * how many), sent when tapped instead of all at once.
  */
-function monthKeyboard(dashboard, { soFar = false } = {}) {
+function monthKeyboard(dashboard, { soFar = false, bills = 0, statements = 0 } = {}) {
   const period = `${dashboard.year}${String(dashboard.month).padStart(2, '0')}`;
   const expenses = { text: '🧾 ചെലവുകൾ', callback_data: `x:${period}` };
   const rows = soFar
@@ -605,9 +704,23 @@ function monthKeyboard(dashboard, { soFar = false } = {}) {
     : [[expenses]];
   const unpaid = dashboard.unpaidDriverSalary;
   if (soFar && unpaid && unpaid.amount > 0) {
-    rows.push([{ text: '💰 ശമ്പളം കൊടുക്കാൻ', callback_data: 'm:salary' }]);
+    rows.push([{ text: '⏳ ശമ്പളം കൊടുക്കാൻ', callback_data: 'm:salary' }]);
   }
+  const more = [];
+  if (!soFar && bills > 0) more.push({ text: `📄 കരാർ ബില്ലുകൾ (${bills})`, callback_data: `mb:${period}` });
+  if (!soFar && statements > 0) more.push({ text: `🧑‍✈️ ഡ്രൈവർ കണക്ക് (${statements})`, callback_data: `ms:${period}` });
+  if (more.length) rows.push(more);
   return { inline_keyboard: rows };
+}
+
+/** "mb:<yyyymm>" (that month's bills) or "ms:<yyyymm>" (statements). */
+function parseMonthExtrasCallback(data) {
+  const match = /^m([bs]):(\d{4})(\d{2})$/.exec(String(data || ''));
+  if (!match) return null;
+  const year = Number(match[2]);
+  const month = Number(match[3]);
+  if (month < 1 || month > 12 || year < 2020) return null;
+  return { what: match[1] === 'b' ? 'bills' : 'statements', year, month };
 }
 
 // --------------------------------------------------------- driver statement
@@ -626,24 +739,39 @@ function driverStatement(group, year, month) {
     .reduce((sum, t) => sum + (t.driverSalary || 0), 0);
   const owed = group.amount - paid;
 
-  const shown = group.trips.slice(0, MAX_STATEMENT_LINES);
-  const lines = shown.map((t) => {
+  // A contract's daily runs on one line; each savari trip on its own. The
+  // day is the date in the month ("15 ഒക്ടോ"): it is read later, by the
+  // driver too, when "ഇന്നലെ" would be wrong.
+  const monthEnd = new Date(year, month, 0);
+  const entries = groupEntries(group.trips);
+  const shown = entries.slice(0, MAX_STATEMENT_LINES);
+  const lines = shown.map((entry) => {
+    const owed = entry.some((t) => !t.driverSalaryPaid) ? ' <i>(ബാക്കി)</i>' : '';
+    const amount = entry.reduce((sum, t) => sum + (t.driverSalary || 0), 0);
+    const first = new Date(entry[0].tripDate);
+    if (entry.length > 1) {
+      const last = new Date(entry[entry.length - 1].tripDate);
+      const days = daysBetween(first, last) === 0
+        ? shortDate(first, monthEnd)
+        : `${first.getDate()} – ${shortDate(last, monthEnd)}`;
+      return `<b>${escapeHtml(entry[0].clientName || '—')}</b> · കരാർ × ${entry.length}\n${days} → ${money(amount)}${owed}`;
+    }
+    const t = entry[0];
     const kind = t.tripType === 'contract'
       ? 'കരാർ'
       : `സവാരി${t.distance ? `, ${Math.round(t.distance)} കി.മീ` : ''}`;
-    return `<b>${dayMonth(new Date(t.tripDate))}</b> · ${escapeHtml(t.clientName || '—')}\n` +
-      `${kind} → ${money(t.driverSalary)}${t.driverSalaryPaid ? '' : ' <i>(ബാക്കി)</i>'}`;
+    return `<b>${shortDate(first, monthEnd)}</b> · ${escapeHtml(t.clientName || '—')}\n${kind} → ${money(amount)}${owed}`;
   });
-  if (group.trips.length > shown.length) {
-    lines.push(`…കൂടാതെ ${group.trips.length - shown.length} ട്രിപ്പ്`);
+  if (entries.length > shown.length) {
+    lines.push(`…കൂടാതെ ${entries.slice(shown.length).flat().length} ട്രിപ്പ്`);
   }
 
   return [
-    `🧾 <b>${escapeHtml(group.driverName)}</b> · ${monthYear(year, month)}-ലെ കണക്ക്`,
+    `🧑‍✈️ <b>${escapeHtml(group.driverName)}</b> · ${monthYear(year, month)}-ലെ കണക്ക്`,
     '',
     quote([
       `🚕 ട്രിപ്പ്: ${group.trips.length}`,
-      `💰 ആകെ ശമ്പളം: ${money(group.amount)}`,
+      `🧑‍✈️ ആകെ ശമ്പളം: ${money(group.amount)}`,
       `✅ കൊടുത്തത്: ${money(paid)}`,
       owed > 0 ? `⏳ <b>ബാക്കി: ${money(owed)}</b>` : 'ബാക്കി ഒന്നുമില്ല ✅'
     ]),
@@ -673,8 +801,8 @@ function driverStatementShort(group, year, month) {
 }
 
 const statementsHeader = (year, month, count) =>
-  `🧾 <b>ഡ്രൈവർമാരുടെ ${monthYear(year, month)}-ലെ കണക്ക്</b> (${count} പേർ)\n\n` +
-  hint('ഓരോരുത്തരുടെയും താഴെയുള്ള ബട്ടൺ അമർത്തി WhatsApp-ൽ അയച്ചുകൊടുക്കാം.');
+  `🧑‍✈️ <b>ഡ്രൈവർമാരുടെ ${monthYear(year, month)}-ലെ കണക്ക്</b> (${count} പേർ)\n` +
+  hint('ഓരോരുത്തരുടെയും ബട്ടൺ അമർത്തി WhatsApp-ൽ അയക്കാം.');
 
 /**
  * A stored phone number as WhatsApp wants it (country code, digits only),
@@ -703,54 +831,57 @@ function whatsAppKeyboard(phone, text) {
 // ----------------------------------------------------------------- evening
 
 /**
- * The day in one message at 8:30 PM, from buildDashboard's "today". With no
- * trips it asks whether he forgot to enter them.
+ * The day in one message at 8:30 PM, from buildDashboard's "today", laid out
+ * like the month: the result first, how it was reached, then the month so
+ * far.
+ *
+ * With no trips it asks whether he forgot to enter them, but not on a day
+ * off: not on Sundays, and not when yesterday had no trips either (a second
+ * idle day running is a holiday, not a forgotten entry). Then it returns
+ * null and nothing is sent. [yesterdayTrips]: trips entered for yesterday;
+ * left out, the reminder always goes.
  */
-function eveningMessage(dashboard, now) {
+function eveningMessage(dashboard, now, { yesterdayTrips } = {}) {
   const t = dashboard.today;
-  const day = dayMonth(now);
+  const day = shortDate(now, now);
 
   if (!t.tripCount) {
+    const dayOff = now.getDay() === 0 || yesterdayTrips === 0;
+    if (dayOff) return null;
     const lines = pick([
       [
-        `🌙 <b>ഇന്ന് (${day}) ട്രിപ്പ് ഒന്നും ചേർത്തു കണ്ടില്ല.</b>`,
-        'ഓടിയിരുന്നെങ്കിൽ കിടക്കുന്നതിന് മുമ്പ് ആപ്പിൽ ഒന്ന് ചേർത്തേക്കണേ 🙂'
+        `🌙 <b>ഇന്ന് ട്രിപ്പ് ഒന്നും ചേർത്തു കണ്ടില്ല</b> · ${day}`,
+        'ഓടിയിരുന്നെങ്കിൽ കിടക്കുന്നതിന് മുമ്പ് ഒന്ന് ചേർത്തേക്കണേ 🙂'
       ],
       [
-        `🌙 <b>ഇന്ന് (${day}) വിശ്രമമായിരുന്നോ?</b> ആപ്പിൽ ട്രിപ്പ് ഒന്നും കണ്ടില്ല.`,
-        'ഓടിയിരുന്നെങ്കിൽ ഇപ്പോൾ തന്നെ ചേർത്തോളൂ, മറന്നുപോകണ്ട 🙂'
+        `🌙 <b>ഇന്ന് വിശ്രമമായിരുന്നോ?</b> · ${day}`,
+        'ട്രിപ്പ് ഒന്നും കണ്ടില്ല. ഓടിയിരുന്നെങ്കിൽ ഇപ്പോൾ ചേർത്തോളൂ 🙂'
       ]
     ], now);
-    if (t.otherExpense > 0) lines.push('', `ഇന്നത്തെ ചെലവ്: ${money(t.otherExpense)}`);
+    if (t.otherExpense > 0) lines.push('', `🧾 ഇന്നത്തെ ചെലവ്: ${money(t.otherExpense)}`);
     return lines.join('\n');
   }
 
   const month = dashboard.summary;
-
+  const spent = t.driverSalary + t.otherExpense;
   const opener = t.profit > 0
-    ? pick(['നല്ല ദിവസമായിരുന്നു!', 'ഇന്ന് നന്നായി ഓടി!', 'കൊള്ളാം, നല്ലൊരു ദിവസം!'], now) + ' '
-    : t.profit < 0 ? 'ഇന്ന് ചെലവ് കുറച്ച് കൂടുതലായിരുന്നു. ' : '';
+    ? pick(['നല്ല ദിവസമായിരുന്നു! 👏', 'ഇന്ന് നന്നായി ഓടി! 👏', 'കൊള്ളാം, നല്ലൊരു ദിവസം! 👏'], now)
+    : null;
 
   // A bad day in a good month is worth putting in proportion.
-  const monthLine = month.profit < 0
-    ? `ഈ മാസം ഇതുവരെ ${resultWords(month.profit)}`
-    : t.profit < 0
-      ? `സാരമില്ല, ഈ മാസം ഇതുവരെ ${money(month.profit)} ലാഭത്തിലാണ്.`
-      : `ഈ മാസം ഇതുവരെ ${money(month.profit)} ലാഭം.`;
+  const monthHint = t.profit < 0 && month.profit > 0 ? hint('സാരമില്ല, മാസം ലാഭത്തിലാണ്.') : null;
 
   return [
-    `🌙 <b>ഇന്നത്തെ കണക്ക് (${day})</b>`,
-    `${opener}<b>${t.tripCount} ട്രിപ്പ്</b> ഓടി${tripKinds(t)}.`,
+    `🌙 <b>ഇന്നത്തെ കണക്ക്</b> · ${day}`,
     '',
-    quote([
-      `💰 വരുമാനം: <b>${money(t.revenue)}</b>`,
-      `🧑‍✈️ ഡ്രൈവർ ശമ്പളം: ${money(t.driverSalary)}`,
-      t.otherExpense > 0 ? `🧾 മറ്റ് ചെലവുകൾ: ${money(t.otherExpense)}` : null,
-      '',
-      `ഇന്ന് ${resultWords(t.profit)}`
-    ]),
-    `📅 ${monthLine}`
-  ].join('\n');
+    t.profit < 0 ? `🔻 <b>നഷ്ടം ${money(-t.profit)}</b>` : `👍 <b>ലാഭം ${money(t.profit)}</b>`,
+    hint(`${money(t.revenue)} വരവ് − ${money(spent)} ചെലവ്`),
+    `🚕 ${t.tripCount} ട്രിപ്പ്${tripKinds(t)}`,
+    '',
+    `📅 ഈ മാസം ഇതുവരെ: ${profitPlain(month.profit)}`,
+    monthHint,
+    opener && !monthHint ? hint(opener) : null
+  ].filter((line) => line !== null).join('\n');
 }
 
 // ------------------------------------------------------------------- other
@@ -764,15 +895,13 @@ function welcomeText(name) {
   return [
     `🙏 <b>നമസ്കാരം${who ? ` ${escapeHtml(who)}` : ''}!</b> Yathra Rekha ഇവിടെ ബന്ധിപ്പിച്ചു.`,
     '',
-    'ഇനി ബിസിനസ്സിന്റെ കാര്യങ്ങൾ ഞാൻ ഇവിടെ ഓർമ്മിപ്പിക്കാം:',
-    '• രാവിലെ 9-ന്: തീരാറായ വാഹന രേഖകളും കരാറുകളും',
-    '• വൈകിട്ട് 7-ന്: ഡ്രൈവർമാർക്ക് കൊടുക്കാനുള്ള ശമ്പളം, ട്രിപ്പ് വിവരങ്ങളോടെ',
-    '• രാത്രി 8:30-ന്: ഇന്നത്തെ കണക്ക്',
-    '• മാസം 1-ന്: കഴിഞ്ഞ മാസത്തെ റിപ്പോർട്ട്, വാഹനം തിരിച്ചുള്ള ലാഭം, കരാർ ബില്ലുകൾ',
+    'ഞാൻ ഇവിടെ അറിയിക്കും:',
+    '• രാവിലെ 9: തീരാറായ രേഖകളും കരാറുകളും',
+    '• വൈകിട്ട് 7: ഡ്രൈവർമാർക്ക് കൊടുക്കാനുള്ള ശമ്പളം',
+    '• രാത്രി 8:30: ഇന്നത്തെ കണക്ക്',
+    '• മാസം 1: കഴിഞ്ഞ മാസത്തെ കണക്ക്, ബില്ലുകൾ, ഡ്രൈവർ കണക്ക്',
     '',
-    'ട്രിപ്പും ചെലവും ഇവിടെ നിന്നുതന്നെ ചേർക്കാം, ബില്ലും ഡ്രൈവറുടെ കണക്കും ചോദിക്കാം.',
-    'ട്രിപ്പും ചെലവും ചേർക്കാനും ഈ മാസത്തെ കണക്കിനും താഴെയുള്ള ബട്ടണുകൾ.',
-    'ശമ്പളം, രേഖകൾ, ബിൽ, ഡ്രൈവർ തുടങ്ങി ബാക്കിയെല്ലാം <b>☰ മെനു</b>-വിൽ.'
+    'ട്രിപ്പും ചെലവും താഴെയുള്ള ബട്ടണുകളിൽ ചേർക്കാം. ബാക്കിയെല്ലാം <b>☰ മെനു</b>-വിൽ.'
   ].join('\n');
 }
 
@@ -865,6 +994,12 @@ module.exports = {
   parsePayCallback,
   monthMessage,
   monthKeyboard,
+  parseMonthExtrasCallback,
+  shortDate,
+  dayWord,
+  dayWordFull,
+  dayRange,
+  plateTail,
   WELCOME,
   welcomeText,
   NOT_LINKED,

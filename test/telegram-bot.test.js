@@ -192,7 +192,7 @@ test('Telegram bot', { skip }, async (t) => {
     assert.match(sent()[0].text, /🔴 <b>തീർന്നുപോയവ<\/b> \(1\)\n<blockquote><b>KL-07-AB-1234<\/b>-ന്റെ ടാക്സ്\n2 ദിവസം മുമ്പ് തീർന്നു/);
     assert.match(sent()[0].text, /🟠 <b>KL-07-AB-1234<\/b>-ന്റെ ഇൻഷുറൻസ്\n5 ദിവസത്തിൽ തീരും/);
     assert.ok(sent()[0].text.includes('📄 <b>തീരാറായ കരാറുകൾ</b> (1)'));
-    assert.ok(sent()[0].text.includes('<b>Hospital run</b>\n7 ദിവസത്തിൽ തീരും (19/11/2026)'));
+    assert.ok(sent()[0].text.includes('<b>Hospital run</b>\n7 ദിവസത്തിൽ തീരും (19 നവം)'));
     assert.ok(!sent()[0].text.includes('ABC School'), 'a contract far from its end is not mentioned');
 
     outbox = [];
@@ -206,10 +206,11 @@ test('Telegram bot', { skip }, async (t) => {
     await bot.runDueJobs({ now: at(2026, 11, 12, 19, 0) });
     const toOwner = sent().filter((m) => m.chatId === OWNER);
     assert.equal(toOwner.length, 3); // header + Girish + Raju
-    assert.match(toOwner[0].text, /2 പേർക്ക് ശമ്പളം കൊടുക്കാനുണ്ട്<\/b>, ആകെ <b>₹2,000<\/b>/);
+    assert.match(toOwner[0].text, /2 പേർക്ക് ശമ്പളം കൊടുക്കാനുണ്ട്<\/b> · ആകെ <b>₹2,000<\/b>/);
     assert.match(toOwner[1].text, /Girish-ന് ₹1,500<\/b> കൊടുക്കാനുണ്ട്/);
-    assert.match(toOwner[1].text, /<b>ഇന്നലെ<\/b> · ABC School\nകരാർ · KL-07-AB-1234 → <b>₹750<\/b>/);
-    assert.match(toOwner[2].text, /Raju-ന് ₹500<\/b> കൊടുക്കാനുണ്ട്\n<i>1 ട്രിപ്പിന്റേത്<\/i>/); // not the paid or future ones
+    // Yesterday's and today's school run: one line.
+    assert.match(toOwner[1].text, /<b>ABC School<\/b> · കരാർ × 2\nഇന്നലെ – ഇന്ന് · KL-07-AB-1234 → <b>₹1,500<\/b>/);
+    assert.match(toOwner[2].text, /Raju-ന് ₹500<\/b> കൊടുക്കാനുണ്ട്\n<i>1 ട്രിപ്പ് · ഇന്ന്<\/i>/); // not the paid or future ones
 
     girishCopies = sent().filter((m) => /Girish-ന് ₹[\d,]+<\/b> കൊടുക്കാനുണ്ട്/.test(m.text));
     assert.equal(girishCopies.length, 2);
@@ -226,19 +227,22 @@ test('Telegram bot', { skip }, async (t) => {
     await bot.runDueJobs({ now: at(2026, 11, 12, 20, 30) });
     assert.deepEqual(sent().map((m) => m.chatId).sort(), [OWNER, SON]);
     const text = sent()[0].text;
-    assert.ok(text.startsWith('🌙 <b>ഇന്നത്തെ കണക്ക് (12/11)</b>'));
-    assert.ok(text.includes('<b>3 ട്രിപ്പ്</b> ഓടി (എല്ലാം കരാർ).'));
-    assert.ok(text.includes('💰 വരുമാനം: <b>₹3,000</b>'));
+    assert.ok(text.startsWith('🌙 <b>ഇന്നത്തെ കണക്ക്</b> · 12 നവം\n\n👍 <b>ലാഭം ₹1,250</b>\n'));
+    assert.ok(text.includes('<i>₹3,000 വരവ് − ₹1,750 ചെലവ്</i>\n🚕 3 ട്രിപ്പ് (എല്ലാം കരാർ)'));
 
     outbox = [];
     await bot.runDueJobs({ now: at(2026, 11, 12, 20, 35) });
     assert.equal(outbox.length, 0, 'not sent twice');
 
-    // A day with nothing entered: a nudge instead.
+    // The day after a working day, with nothing entered: a nudge instead.
     await TelegramSettings.updateOne({ userId }, { $set: { documents: false, salary: false } });
     outbox = [];
-    await bot.runDueJobs({ now: at(2026, 11, 14, 20, 30) });
+    await bot.runDueJobs({ now: at(2026, 11, 13, 20, 30) });
     assert.match(sent()[0].text, /ട്രിപ്പ് ഒന്നും/);
+    // The second idle day running is a day off: nothing.
+    outbox = [];
+    await bot.runDueJobs({ now: at(2026, 11, 14, 20, 30) });
+    assert.equal(outbox.length, 0, 'no nudge on a second idle day');
     await TelegramSettings.updateOne({ userId }, { $set: { documents: true, salary: true } });
   });
 
@@ -274,8 +278,8 @@ test('Telegram bot', { skip }, async (t) => {
 
     const edits = sent('edit');
     assert.deepEqual(edits.map((e) => e.chatId).sort(), [OWNER, SON], 'both copies updated');
-    // Stamped with the real time of the press, so any dd/MM.
-    assert.match(edits[0].text, /✅ <b>₹1,500 കൊടുത്തു<\/b>, കണക്കിൽ ചേർത്തു 👍\n\d\d\/\d\d .* · Owner$/);
+    // Stamped with the real time of the press: "12 ഡിസം, 3:20 PM".
+    assert.match(edits[0].text, /✅ <b>₹1,500 കൊടുത്തു<\/b>, കണക്കിൽ ചേർത്തു 👍\n\d{1,2} \S+, \d{1,2}:\d\d [AP]M · Owner$/);
     assert.match(sent('answer')[0].text, /Girish-ന് ₹1,500 കൊടുത്തത് കണക്കിൽ ചേർത്തു/);
   });
 
@@ -381,7 +385,7 @@ test('Telegram bot', { skip }, async (t) => {
     await bot.handleUpdate(press(OWNER, 52, yes.callback_data, 'Owner'));
     const saved = await Vehicle.findById(vehicle._id).setOptions({ excludeClassification: true }).lean();
     assert.equal(fmtDate(saved.insuranceExpiry), '18/11/2027');
-    assert.match(sent('edit')[0].text, /18\/11\/2027 വരെ പുതുക്കി · Owner/);
+    assert.match(sent('edit')[0].text, /18 നവംബർ 2027 വരെ പുതുക്കി · Owner/);
     assert.ok(sent().some((m) => m.chatId === SON && /പുതുക്കി/.test(m.text)));
     assert.equal(sent('answer')[0].text, 'പുതുക്കി 👍');
     assert.equal((await TelegramLink.findOne({ chatId: OWNER })).pending, null);
@@ -419,29 +423,50 @@ test('Telegram bot', { skip }, async (t) => {
     assert.equal(fmtDate(unchanged.taxDate), '10/11/2026');
   });
 
-  await t.test('1st of the month: report, contract bill PDF, driver statements', async () => {
+  await t.test('1st of the month: the report, with bills and statements behind buttons', async () => {
     await TelegramSettings.updateOne({ userId }, { $set: { documents: false } });
     outbox = [];
     await bot.runDueJobs({ now: at(2026, 11, 1, 9, 0) });
     const toOwner = sent().filter((m) => m.chatId === OWNER);
+    assert.equal(toOwner.length, 2, 'the report and the vehicles: nothing more at once');
+    assert.equal(sent('document').length, 0, 'no bill until asked');
     assert.match(toOwner[0].text, /ഒക്ടോബർ 2026/);
-    const bills = sent('document');
-    assert.deepEqual(bills.map((b) => b.chatId).sort(), [OWNER, SON]);
-    assert.match(bills[0].filename, /^bill-ABC School-2026-10\.pdf$/);
-    assert.ok(bills[0].size > 1000, 'a real PDF');
+    const buttons = toOwner[0].extra.reply_markup.inline_keyboard.flat();
+    const billButton = buttons.find((b) => b.callback_data === 'mb:202610');
+    const statementButton = buttons.find((b) => b.callback_data === 'ms:202610');
+    assert.equal(billButton.text, '📄 കരാർ ബില്ലുകൾ (1)');
+    assert.equal(statementButton.text, '🧑‍✈️ ഡ്രൈവർ കണക്ക് (1)');
 
     // Then the month vehicle by vehicle, with a button for each.
     assert.match(toOwner[1].text, /^🚙 <b>വാഹനങ്ങൾ · ഒക്ടോബർ 2026<\/b>/);
     assert.match(toOwner[1].text, /<b>KL-07-AB-1234<\/b> · 👍 ലാഭം ₹600\n1 ട്രിപ്പ്/);
     assert.match(toOwner[1].extra.reply_markup.inline_keyboard[0][0].callback_data, /^vv:[a-f0-9]{24}:202610$/);
 
-    // October had one trip, Raju's, already paid.
-    assert.match(toOwner[2].text, /ഡ്രൈവർമാരുടെ ഒക്ടോബർ 2026-ലെ കണക്ക്<\/b> \(1 പേർ\)/);
-    const statement = toOwner[3];
-    assert.ok(statement.text.startsWith('🧾 <b>Raju</b> · ഒക്ടോബർ 2026-ലെ കണക്ക്'));
+    // The bills: to the one who tapped, only.
+    outbox = [];
+    await bot.handleUpdate(press(OWNER, toOwner[0].message_id, billButton.callback_data));
+    const bills = sent('document');
+    assert.deepEqual(bills.map((b) => b.chatId), [OWNER]);
+    assert.match(bills[0].filename, /^bill-ABC School-2026-10\.pdf$/);
+    assert.ok(bills[0].size > 1000, 'a real PDF');
+
+    // The statements. October had one trip, Raju's, already paid.
+    outbox = [];
+    await bot.handleUpdate(press(OWNER, toOwner[0].message_id, statementButton.callback_data));
+    const statements = sent();
+    assert.ok(statements.every((m) => m.chatId === OWNER));
+    assert.match(statements[0].text, /ഡ്രൈവർമാരുടെ ഒക്ടോബർ 2026-ലെ കണക്ക്<\/b> \(1 പേർ\)/);
+    const statement = statements[1];
+    assert.ok(statement.text.startsWith('🧑‍✈️ <b>Raju</b> · ഒക്ടോബർ 2026-ലെ കണക്ക്'));
     assert.ok(statement.text.includes('ബാക്കി ഒന്നുമില്ല ✅'));
     const whatsApp = statement.extra.reply_markup.inline_keyboard[0][0];
     assert.match(whatsApp.url, /^https:\/\/wa\.me\/919876500000\?text=/);
+
+    // A month with none: said so, nothing sent.
+    outbox = [];
+    await bot.handleUpdate(press(OWNER, toOwner[0].message_id, 'mb:202601'));
+    assert.equal(sent('document').length, 0);
+    assert.match(sent('answer')[0].text, /ബില്ലുകൾ ഇല്ല/);
   });
 
   await t.test('a chat that blocked the bot is unlinked', async () => {

@@ -315,7 +315,7 @@ test('RC lookup', { skip }, async (t) => {
     outbox = [];
     await press(yes, ask.message_id);
     const result = outbox.filter((m) => m.kind === 'edit').at(-1).text;
-    assert.match(result, /✅ പൊള്യൂഷൻ: 01\/06\/2026 → <b>01\/06\/2027<\/b>/);
+    assert.match(result, /✅ പൊള്യൂഷൻ: 1 ജൂൺ( 2026)? → <b>1 ജൂൺ( 2027)?<\/b>/);
     assert.match(result, /➖ ഇൻഷുറൻസ്: മാറ്റമില്ല/);
     assert.match(result, /❔ ടാക്സ്: RC-ൽ ഇല്ല/);
     assert.equal(outbox.find((m) => m.kind === 'answer').text, 'പുതുക്കി 👍');
@@ -347,7 +347,7 @@ test('RC lookup', { skip }, async (t) => {
     await press(force.callback_data, ask.message_id);
     assert.equal(rcCalls.length, before + 1, 'asked VAHAN');
     const fresh = outbox.filter((m) => m.kind === 'edit').at(-1);
-    assert.match(fresh.text, /✅ ഇൻഷുറൻസ്: 20\/08\/2027 → <b>20\/08\/2028<\/b>/);
+    assert.match(fresh.text, /✅ ഇൻഷുറൻസ്: 20 ഓഗ( 2027)? → <b>20 ഓഗ( 2028)?<\/b>/);
     assert.equal(fresh.extra?.reply_markup, undefined, 'no "check anyway" under a fresh answer');
   });
 
