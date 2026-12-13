@@ -293,7 +293,8 @@ test('RC lookup', { skip }, async (t) => {
 
   await t.test('Telegram: the morning list offers it; asks first; then saves and says what changed', async () => {
     await TelegramLink.create({ userId: A.user.id, chatId: 111, name: 'Owner' });
-    const keyboard = require('../services/telegram/format').renewKeyboard(
+    const keyboard = require('../services/telegram/format').vehicleDocsKeyboard(
+      String(jeep._id),
       [{ vehicleId: String(jeep._id), vehicleNumber: 'KL 03 Q 5708', field: 'pollutionDate', label: 'പൊള്യൂഷൻ' }],
       { rcLookup: true }
     );

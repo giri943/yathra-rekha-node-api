@@ -140,7 +140,7 @@ test('Telegram: vehicles', { skip }, async (t) => {
 
   await t.test('one vehicle: money in, each cost, profit, fuel', async () => {
     outbox = [];
-    const card = await tap('🚙 KL-07-AB-1234');
+    const card = await tap('🚙 …1234');
     const text = shownText(card);
     assert.match(text, /💵 <b>വരവ്<\/b> · ₹10,000/);
     assert.match(text, /🧑‍✈️ ഡ്രൈവർ ശമ്പളം: ₹1,000\n⛽ ഇന്ധനം: ₹4,200/);

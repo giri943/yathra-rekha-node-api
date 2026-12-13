@@ -10,7 +10,7 @@
 //                                record is current (paid)
 
 const {
-  escapeHtml, money, MONTHS, monthYear, quote, items, hint, shortDate
+  escapeHtml, money, MONTHS, monthYear, quote, items, hint, shortDate, plateTail
 } = require('./format');
 const { businessNow } = require('../../utils/clock');
 
@@ -95,7 +95,7 @@ function vehiclesText(report) {
     text: lines.join('\n'),
     keyboard: {
       inline_keyboard: [
-        ...rows(shown.filter((v) => v.vehicleNumber).map((v) => button(`🚙 ${v.vehicleNumber}`, `vv:${v.vehicleId}:${period}`)), 2),
+        ...rows(shown.filter((v) => v.vehicleNumber).map((v) => button(`🚙 ${plateTail(v.vehicleNumber)}`, `vv:${v.vehicleId}:${period}`)), 2),
         ...(nav.length ? [nav] : [])
       ]
     }

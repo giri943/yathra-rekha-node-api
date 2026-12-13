@@ -55,6 +55,9 @@ api.editMessageText = async (chatId, messageId, text, extra = {}) => {
   checkHtml(text);
   outbox.push({ kind: 'edit', chatId, messageId, text, extra });
 };
+api.editMessageReplyMarkup = async (chatId, messageId, markup) => {
+  outbox.push({ kind: 'markup', chatId, messageId, markup });
+};
 api.answerCallbackQuery = async (id, text) => {
   outbox.push({ kind: 'answer', id, text });
 };
@@ -346,12 +349,47 @@ test('Telegram bot', { skip }, async (t) => {
     assert.deepEqual(last.extra.reply_markup, fmt.QUICK_KEYBOARD);
   });
 
-  await t.test('renewing a document from its reminder', async () => {
-    // The 9 AM message carries a button per document.
+  await t.test('the documents message: a button per vehicle, its actions in place', async () => {
     outbox = [];
     await bot.handleUpdate(message(OWNER, 'രേഖകൾ'));
-    const buttons = sent()[0].extra.reply_markup.inline_keyboard.map((row) => row[0]);
-    const insurance = buttons.find((b) => b.text.includes('ഇൻഷുറൻസ്'));
+    const docs = sent()[0];
+    // One vehicle, two documents expired: one button, red, with the count.
+    assert.deepEqual(docs.extra.reply_markup.inline_keyboard, [[{ text: '🔴 …1234 (2)', callback_data: `dv:${vehicle._id}` }]]);
+
+    outbox = [];
+    await bot.handleUpdate(press(OWNER, docs.message_id, `dv:${vehicle._id}`));
+    const swapped = sent('markup')[0];
+    assert.equal(swapped.messageId, docs.message_id, 'the same message: nothing new in the chat');
+    assert.equal(sent().length, 0);
+    const actions = swapped.markup.inline_keyboard.flat().map((b) => b.text);
+    assert.deepEqual(actions, ['🔄 ടാക്സ് പുതുക്കി', '🔄 ഇൻഷുറൻസ് പുതുക്കി', '⬅️ എല്ലാ വാഹനങ്ങളും']);
+    assert.equal(sent('answer')[0].text, 'KL-07-AB-1234', 'the vehicle named at the top');
+
+    outbox = [];
+    await bot.handleUpdate(press(OWNER, docs.message_id, 'dva'));
+    assert.deepEqual(sent('markup')[0].markup, docs.extra.reply_markup, 'back to the vehicles');
+
+    // Another account's vehicle: nothing.
+    outbox = [];
+    await bot.handleUpdate(press(OWNER, docs.message_id, `dv:${new mongoose.Types.ObjectId()}`));
+    assert.equal(sent('markup').length, 0);
+    assert.match(sent('answer')[0].text, /കാണുന്നില്ല/);
+  });
+
+  /** The documents message's renew button for [label], through its vehicle. */
+  async function renewButton(label) {
+    outbox = [];
+    await bot.handleUpdate(message(OWNER, 'രേഖകൾ'));
+    const docs = sent()[0];
+    const vehicleButton = docs.extra.reply_markup.inline_keyboard.flat()[0];
+    outbox = [];
+    await bot.handleUpdate(press(OWNER, docs.message_id, vehicleButton.callback_data));
+    return sent('markup')[0].markup.inline_keyboard.flat().find((b) => b.text.includes(label));
+  }
+
+  await t.test('renewing a document from its reminder', async () => {
+    // The vehicle's buttons carry one per due document.
+    const insurance = await renewButton('ഇൻഷുറൻസ്');
     assert.ok(insurance, 'insurance has a renew button');
 
     // Press it: asked for the date.
@@ -395,17 +433,15 @@ test('Telegram bot', { skip }, async (t) => {
     await bot.handleUpdate(press(OWNER, 52, yes.callback_data));
     assert.match(sent('answer')[0].text, /പഴയതാണ്/);
 
-    // Renewed: no longer in the reminder list.
+    // Renewed: no longer in the reminder list, nor among the vehicle's buttons.
     outbox = [];
     await bot.handleUpdate(message(OWNER, 'രേഖകൾ'));
     assert.ok(!sent()[0].text.includes('ഇൻഷുറൻസ്'));
+    assert.equal(await renewButton('ഇൻഷുറൻസ്'), undefined);
   });
 
   await t.test('a renewal waiting for its date: cancel word, or a quick button, drops it', async () => {
-    outbox = [];
-    await bot.handleUpdate(message(OWNER, 'രേഖകൾ'));
-    const tax = sent()[0].extra.reply_markup.inline_keyboard.map((r) => r[0])
-      .find((b) => b.text.includes('ടാക്സ്'));
+    const tax = await renewButton('ടാക്സ്');
 
     await bot.handleUpdate(press(OWNER, 60, tax.callback_data));
     outbox = [];

@@ -372,28 +372,60 @@ const documentLabel = (field) => DOCUMENTS[field] || '';
 /** Longest a renewal may run: anything past this is a typo in the year. */
 const MAX_RENEWAL_YEARS = 15;
 
+/** 🔴 expired, 🟠 within the week, 🟡 later: a vehicle's most urgent. */
+const urgencyMark = (daysLeft) => (daysLeft < 0 ? '🔴' : daysLeft <= 7 ? '🟠' : '🟡');
+
 /**
- * A "പുതുക്കി" button per document in the morning message (at most 20).
- * [rcLookup]: RC lookup is set up, so each vehicle also gets a button to
- * fetch its dates from VAHAN.
+ * Under the documents message: one button per vehicle with something due,
+ * marked by its most urgent document and how many ("🔴 …1234 (2)"), two to
+ * a row. A button per document, plus one per vehicle for the RC, made a
+ * wall of fifteen rows; the actions now wait inside each vehicle
+ * ([vehicleDocsKeyboard]), shown in place of these when it is tapped.
  */
-function renewKeyboard(due, { rcLookup = false } = {}) {
-  const rows = due
-    .filter((d) => d.vehicleId && CODE_FOR_FIELD[d.field])
-    .slice(0, 20)
-    // Short ("…1234"), so the whole label fits a small phone's button.
-    .map((d) => [{
-      text: `🔄 ${plateTail(d.vehicleNumber)} ${d.label} പുതുക്കി`,
-      callback_data: `ren:${CODE_FOR_FIELD[d.field]}:${d.vehicleId}`
-    }]);
-  if (rcLookup) {
-    const vehicles = new Map();
-    for (const d of due) if (d.vehicleId && !vehicles.has(d.vehicleId)) vehicles.set(d.vehicleId, d.vehicleNumber);
-    for (const [id, number] of [...vehicles].slice(0, 10)) {
-      rows.push([{ text: `🔎 ${plateTail(number)} RC-ൽ നോക്കുക`, callback_data: `rc:${id}` }]);
-    }
+function documentsKeyboard(due) {
+  const vehicles = new Map();
+  for (const d of due) {
+    if (!d.vehicleId) continue;
+    const v = vehicles.get(d.vehicleId) || { number: d.vehicleNumber, count: 0, worst: Infinity };
+    v.count += 1;
+    v.worst = Math.min(v.worst, d.daysLeft);
+    vehicles.set(d.vehicleId, v);
   }
-  return rows.length > 0 ? { inline_keyboard: rows } : null;
+  const buttons = [...vehicles]
+    .sort(([, a], [, b]) => a.worst - b.worst)
+    .slice(0, 20)
+    .map(([id, v]) => ({
+      text: `${urgencyMark(v.worst)} ${plateTail(v.number)} (${v.count})`,
+      callback_data: `dv:${id}`
+    }));
+  if (buttons.length === 0) return null;
+  const rows = [];
+  for (let i = 0; i < buttons.length; i += 2) rows.push(buttons.slice(i, i + 2));
+  return { inline_keyboard: rows };
+}
+
+/**
+ * One vehicle's actions, in place of the vehicle buttons: renew each of its
+ * due documents (two to a row), look its dates up in VAHAN ([rcLookup]: set
+ * up), and back to all the vehicles.
+ */
+function vehicleDocsKeyboard(vehicleId, due, { rcLookup = false } = {}) {
+  const renew = due
+    .filter((d) => CODE_FOR_FIELD[d.field])
+    .map((d) => ({ text: `🔄 ${d.label} പുതുക്കി`, callback_data: `ren:${CODE_FOR_FIELD[d.field]}:${vehicleId}` }));
+  const rows = [];
+  for (let i = 0; i < renew.length; i += 2) rows.push(renew.slice(i, i + 2));
+  if (rcLookup) rows.push([{ text: '🔎 RC-ൽ നോക്കുക', callback_data: `rc:${vehicleId}` }]);
+  rows.push([{ text: '⬅️ എല്ലാ വാഹനങ്ങളും', callback_data: 'dva' }]);
+  return { inline_keyboard: rows };
+}
+
+/** "dv:<vehicleId>" opens a vehicle's actions; "dva" goes back to all. */
+function parseDocsCallback(data) {
+  const text = String(data || '');
+  if (text === 'dva') return { action: 'all' };
+  const match = /^dv:([a-f0-9]{24})$/.exec(text);
+  return match ? { action: 'vehicle', vehicleId: match[1] } : null;
 }
 
 /**
@@ -964,7 +996,9 @@ module.exports = {
   documentsMessage,
   eveningMessage,
   FIELD_CODES,
-  renewKeyboard,
+  documentsKeyboard,
+  vehicleDocsKeyboard,
+  parseDocsCallback,
   parseRenewCallback,
   parseExpiryDate,
   longDate,
