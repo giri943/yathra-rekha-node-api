@@ -44,4 +44,15 @@ async function safeEdit(chatId, messageId, text, extra) {
   }
 }
 
-module.exports = { safeSend, sendToChats, safeEdit };
+/** Swaps a message's buttons, keeping its text. */
+async function safeEditMarkup(chatId, messageId, replyMarkup) {
+  try {
+    await api.editMessageReplyMarkup(chatId, messageId, replyMarkup);
+  } catch (error) {
+    if (!(error instanceof api.TelegramError && error.notModified)) {
+      console.error('Telegram button edit failed:', error.message);
+    }
+  }
+}
+
+module.exports = { safeSend, sendToChats, safeEdit, safeEditMarkup };
