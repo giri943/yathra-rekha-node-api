@@ -23,7 +23,7 @@ const { buildDashboard } = require('../businessSummary');
 const { contractBillPdf, contractsWithTrips } = require('../contractBillPdf');
 const { businessNow } = require('../../utils/clock');
 const { normaliseName } = require('../../utils/names');
-const { safeSend, sendToChats, safeEdit } = require('./send');
+const { safeSend, sendToChats, safeEdit, safeEditMarkup } = require('./send');
 const entry = require('./entry');
 const vehicles = require('./vehicles');
 const apiSathi = require('../apiSathi');
@@ -84,13 +84,44 @@ async function sendDocuments(userId, chats, { all = false, now = businessNow() }
   const contractsDue = fmt.contractsDue(contracts, now, { all });
   // The morning message only when something is due; the button always answers.
   if (!all && due.length === 0 && contractsDue.length === 0) return 0;
-  const keyboard = fmt.renewKeyboard(due, { rcLookup: apiSathi.isConfigured() });
+  const keyboard = fmt.documentsKeyboard(due);
   await sendToChats(
     chats,
     fmt.documentsMessage(due, { all, contracts: contractsDue }),
     keyboard ? { reply_markup: keyboard } : undefined
   );
   return due.length + contractsDue.length;
+}
+
+// ---------------------------------------------------- documents, by vehicle
+//
+// Under the documents message: a button per vehicle (fmt.documentsKeyboard).
+// Tapping one swaps the buttons, in place, for that vehicle's actions
+// (renew each due document, the RC, back); "back" swaps them for the
+// vehicles again. Both read the documents afresh, so a renewal made in the
+// meantime has already dropped off.
+
+const DOC_FIELDS = 'vehicleNumber insuranceExpiry taxDate testDate pollutionDate';
+
+async function documentsNav(link, query, nav) {
+  const chatId = query.message.chat.id;
+  const messageId = query.message.message_id;
+  const now = businessNow();
+  if (nav.action === 'all') {
+    const owned = await Vehicle.find({ userId: link.userId })
+      .select(DOC_FIELDS).setOptions({ excludeClassification: true }).lean();
+    const keyboard = fmt.documentsKeyboard(fmt.documentsDue(owned, now, { all: true }));
+    await safeEditMarkup(chatId, messageId, keyboard || { inline_keyboard: [] });
+    return keyboard ? null : 'ഇപ്പോൾ പുതുക്കാൻ ഒന്നുമില്ല ✅';
+  }
+  const vehicle = await Vehicle.findOne({ _id: nav.vehicleId, userId: link.userId })
+    .select(DOC_FIELDS).setOptions({ excludeClassification: true }).lean().catch(() => null);
+  if (!vehicle) return 'ഈ വാഹനം ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
+  const due = fmt.documentsDue([vehicle], now, { all: true });
+  await safeEditMarkup(chatId, messageId,
+    fmt.vehicleDocsKeyboard(String(vehicle._id), due, { rcLookup: apiSathi.isConfigured() }));
+  // The buttons don't say which vehicle: the note at the top does.
+  return due.length > 0 ? `${vehicle.vehicleNumber}` : `${vehicle.vehicleNumber}: പുതുക്കാൻ ഒന്നുമില്ല ✅`;
 }
 
 // ------------------------------------------------------------------- renew
@@ -358,6 +389,16 @@ async function handleCallback(query) {
       return answer(reply || undefined);
     } catch (error) {
       console.error('Renewal failed:', error);
+      return answer('ക്ഷമിക്കണം, ഇപ്പോൾ നടന്നില്ല. ഒന്നുകൂടി ശ്രമിക്കാമോ?');
+    }
+  }
+
+  const docsNav = fmt.parseDocsCallback(query.data);
+  if (docsNav && link) {
+    try {
+      return answer((await documentsNav(link, query, docsNav)) || undefined);
+    } catch (error) {
+      console.error('Documents buttons failed:', error);
       return answer('ക്ഷമിക്കണം, ഇപ്പോൾ നടന്നില്ല. ഒന്നുകൂടി ശ്രമിക്കാമോ?');
     }
   }

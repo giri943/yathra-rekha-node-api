@@ -93,6 +93,13 @@ const editMessageText = (chatId, messageId, text, extra = {}) => call('editMessa
   ...extra
 });
 
+/** Replaces only a message's buttons; its text stays as it is. */
+const editMessageReplyMarkup = (chatId, messageId, replyMarkup) => call('editMessageReplyMarkup', {
+  chat_id: chatId,
+  message_id: messageId,
+  reply_markup: replyMarkup
+});
+
 const answerCallbackQuery = (id, text) => call('answerCallbackQuery', {
   callback_query_id: id,
   ...(text ? { text } : {})
@@ -113,6 +120,7 @@ module.exports = {
   call,
   sendMessage,
   editMessageText,
+  editMessageReplyMarkup,
   answerCallbackQuery,
   sendDocument,
   TelegramError,
