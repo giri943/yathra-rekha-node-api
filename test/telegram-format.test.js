@@ -400,15 +400,37 @@ test('renew: one button per document, data within Telegram\'s 64 bytes', () => {
     pollutionDate: at(2027, 6, 1, 0)
   }], at(2026, 11, 12, 9));
 
-  const rows = fmt.renewKeyboard(due).inline_keyboard;
-  assert.deepEqual(rows.map((r) => r[0].text), [
-    '🔄 …1234 ടാക്സ് പുതുക്കി',
-    '🔄 …1234 ഇൻഷുറൻസ് പുതുക്കി'
+  // Under the message: one button per vehicle, marked by its most urgent.
+  const vehicles = fmt.documentsKeyboard(due).inline_keyboard;
+  assert.deepEqual(vehicles, [[{ text: '🔴 …1234 (2)', callback_data: `dv:${vehicleId}` }]]);
+  assert.deepEqual(fmt.parseDocsCallback(`dv:${vehicleId}`), { action: 'vehicle', vehicleId });
+  assert.deepEqual(fmt.parseDocsCallback('dva'), { action: 'all' });
+  assert.equal(fmt.parseDocsCallback('dv:nope'), null);
+  assert.equal(fmt.documentsKeyboard([]), null);
+
+  // Several vehicles: most urgent first, two to a row.
+  const other = '0123456789abcdef01234568';
+  const third = '0123456789abcdef01234569';
+  const many = fmt.documentsKeyboard([
+    { vehicleId: other, vehicleNumber: 'KL 05 Y 9224', daysLeft: 20, field: 'taxDate' },
+    { vehicleId, vehicleNumber: 'KL-07-AB-1234', daysLeft: 3, field: 'taxDate' },
+    { vehicleId: third, vehicleNumber: 'KL01AK7200', daysLeft: -4, field: 'testDate' }
+  ]).inline_keyboard;
+  assert.deepEqual(many.map((r) => r.map((b) => b.text)), [['🔴 …7200 (1)', '🟠 …1234 (1)'], ['🟡 …9224 (1)']]);
+
+  // A vehicle's actions: renew each, the RC when set up, and back.
+  const rows = fmt.vehicleDocsKeyboard(vehicleId, due, { rcLookup: true }).inline_keyboard;
+  assert.deepEqual(rows.map((r) => r.map((b) => b.text)), [
+    ['🔄 ടാക്സ് പുതുക്കി', '🔄 ഇൻഷുറൻസ് പുതുക്കി'],
+    ['🔎 RC-ൽ നോക്കുക'],
+    ['⬅️ എല്ലാ വാഹനങ്ങളും']
   ]);
-  for (const [button] of rows) assert.ok(Buffer.byteLength(button.callback_data) <= 64);
+  for (const button of rows.flat()) assert.ok(Buffer.byteLength(button.callback_data) <= 64);
   assert.deepEqual(fmt.parseRenewCallback(rows[0][0].callback_data),
     { action: 'ask', field: 'taxDate', vehicleId });
-  assert.equal(fmt.renewKeyboard([]), null);
+  assert.equal(rows[1][0].callback_data, `rc:${vehicleId}`);
+  assert.deepEqual(fmt.vehicleDocsKeyboard(vehicleId, due).inline_keyboard.flat().map((b) => b.text),
+    ['🔄 ടാക്സ് പുതുക്കി', '🔄 ഇൻഷുറൻസ് പുതുക്കി', '⬅️ എല്ലാ വാഹനങ്ങളും'], 'no RC button when not set up');
 
   const confirm = fmt.renewConfirmKeyboard('0a1b2c3d').inline_keyboard.flat();
   assert.deepEqual(confirm.map((b) => fmt.parseRenewCallback(b.callback_data).action),
