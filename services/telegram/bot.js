@@ -566,7 +566,12 @@ async function sendDriverStatements(userId, chats, { year, month, start, end }) 
       ? byId.get(String(group.driverId))
       : byName.get(normaliseName(group.driverName));
     const text = fmt.driverStatement(group, year, month);
-    const keyboard = fmt.whatsAppKeyboard(driver?.phone, fmt.driverStatementShort(group, year, month));
+    const whatsApp = fmt.whatsAppKeyboard(driver?.phone, fmt.driverStatementShort(group, year, month));
+    // The statement as a PDF to hand over, for a driver still in the app.
+    const pdfRow = driver ? [[ef.statementPdfButton(driver._id, year, month, '📄 PDF ആയി')]] : [];
+    const keyboard = whatsApp || pdfRow.length
+      ? { inline_keyboard: [...(whatsApp ? whatsApp.inline_keyboard : []), ...pdfRow] }
+      : null;
 
     for (const chat of chats) {
       if (!keyboard) {
@@ -576,10 +581,10 @@ async function sendDriverStatements(userId, chats, { year, month, start, end }) 
       try {
         await api.sendMessage(chat.chatId, text, { reply_markup: keyboard });
       } catch (error) {
-        // Telegram refused the button (a link it won't take): the statement
-        // still matters more than the shortcut.
+        // Telegram refused the WhatsApp link: the statement still matters
+        // more than the shortcut, so it goes without it.
         console.error('Statement with WhatsApp button failed:', error.message);
-        await safeSend(chat.chatId, text);
+        await safeSend(chat.chatId, text, pdfRow.length ? { reply_markup: { inline_keyboard: pdfRow } } : undefined);
       }
     }
   }

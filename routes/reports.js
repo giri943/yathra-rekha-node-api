@@ -2,7 +2,10 @@ const express = require('express');
 const { serverError } = require('../utils/requestGuards');
 const router = express.Router();
 const PDFDocument = require('pdfkit');
+const mongoose = require('mongoose');
 const { buildContractBill } = require('../services/contractBill');
+const { savariBillPdf } = require('../services/savariBill');
+const { contentDisposition } = require('../services/pdf/kit');
 const { buildDashboard } = require('../services/businessSummary');
 const User = require('../models/User');
 const Contract = require('../models/Contract');
@@ -98,5 +101,26 @@ router.get('/contract-billing/:contractId', authenticateToken, async (req, res) 
   }
 });
 
+
+// One savari trip's bill, for the passenger. Same look as the contract bill.
+router.get('/savari-bill/:tripId', authenticateToken, async (req, res) => {
+  try {
+    const lang = req.query.lang === 'en' ? 'en' : 'ml';
+    const bill = mongoose.isValidObjectId(req.params.tripId)
+      ? await savariBillPdf({ userId: req.user.id, tripId: req.params.tripId, lang })
+      : null;
+    if (!bill) {
+      return res.status(404).json({ message: 'ഈ സവാരി ട്രിപ്പ് കണ്ടെത്തിയില്ല' });
+    }
+    const day = new Date(bill.trip.tripDate);
+    const stamp = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', contentDisposition('bill', bill.trip.clientName || 'savari', stamp));
+    res.send(bill.buffer);
+  } catch (error) {
+    console.error('Savari bill failed:', error);
+    serverError(res, error, req);
+  }
+});
 
 module.exports = router;

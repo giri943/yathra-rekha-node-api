@@ -215,16 +215,12 @@ const datePrompt = (nonce, question) => prompt(nonce, question, [[
 const dateTextPrompt = (nonce) =>
   prompt(nonce, '📅 തീയതി അയക്കൂ. ഉദാ: <b>25/11</b> അല്ലെങ്കിൽ <b>25/11/2026</b>');
 
-function startKmPrompt(nonce, { lastKm, optional }) {
+function startKmPrompt(nonce, { lastKm }) {
   const lines = ['📏 തുടങ്ങുമ്പോൾ മീറ്ററിൽ എത്ര <b>കി.മീ</b> ആയിരുന്നു?'];
   const buttons = [];
   if (lastKm != null) {
     lines.push(`കഴിഞ്ഞ ട്രിപ്പ് തീർന്നത് <b>${km(lastKm)}</b>-ൽ ആണ്. അതുതന്നെ ആണെങ്കിൽ താഴെ അമർത്തിയാൽ മതി.`);
     buttons.push([button(`✅ ${km(lastKm)}`, flowData(nonce, 'skm', String(lastKm)))]);
-  }
-  if (optional) {
-    lines.push('കരാർ ട്രിപ്പിന് കി.മീ നിർബന്ധമില്ല.');
-    buttons.push([button('⏭️ കി.മീ ഇല്ലാതെ തുടരുക', flowData(nonce, 'skip'))]);
   }
   return prompt(nonce, lines.join('\n'), buttons);
 }
@@ -388,8 +384,21 @@ function expenseSummary(nonce, draft, view, today) {
   };
 }
 
-const undoKeyboard = (what, id) => ({
-  inline_keyboard: [[button('↩️ പിൻവലിക്കുക', `u:${what}:${id}`)]]
+/** A savari trip's bill, in the passenger's language: one tap each. */
+const savariBillRow = (tripId) => [
+  button('📄 ബിൽ', `sb:${tripId}:ml`),
+  button('📄 Bill (English)', `sb:${tripId}:en`)
+];
+
+/** A driver's month as a PDF statement (Malayalam). */
+const statementPdfButton = (driverId, year, month, label = '📄 PDF') =>
+  button(label, `dp:${driverId}:${year}${String(month).padStart(2, '0')}`);
+
+const undoKeyboard = (what, id, { savari = false } = {}) => ({
+  inline_keyboard: [
+    [button('↩️ പിൻവലിക്കുക', `u:${what}:${id}`)],
+    ...(savari ? [savariBillRow(id)] : [])
+  ]
 });
 
 const tripSavedText = (trip) => [
@@ -571,6 +580,7 @@ function tripDetails(trip, { driverPhone = null } = {}) {
     keyboard: {
       inline_keyboard: [
         ...(contact.length ? [contact] : []),
+        ...(trip.tripType === 'savari' ? [savariBillRow(trip._id)] : []),
         [button('🗑️ നീക്കം ചെയ്യുക', `dl:t:${trip._id}`)]
       ]
     }
@@ -777,11 +787,21 @@ function driverSummaryText(driver, { thisMonth, lastMonth, unpaid, allTime }, to
   ];
 
   const wa = waButton('💬 WhatsApp', driver.phone);
+  // The month's statement to hand the driver, for each month with trips.
+  const pdfs = [
+    thisMonth.tripCount > 0
+      ? statementPdfButton(driver._id, today.getFullYear(), today.getMonth() + 1, `📄 ${MONTHS[today.getMonth()]} PDF`)
+      : null,
+    lastMonth?.tripCount > 0
+      ? statementPdfButton(driver._id, previous.getFullYear(), previous.getMonth() + 1, `📄 ${MONTHS[previous.getMonth()]} PDF`)
+      : null
+  ].filter(Boolean);
   return {
     text: lines.join('\n'),
     keyboard: {
       inline_keyboard: [
         [button('📋 അവസാന 10 ട്രിപ്പ്', `d:${driver._id}:t`), ...(wa ? [wa] : [])],
+        ...(pdfs.length ? [pdfs] : []),
         ...(unpaid.salary > 0 ? [[button(`✅ ${money(unpaid.salary)} കൊടുത്തു എന്ന് ചേർക്കുക`, `d:${driver._id}:p`)]] : [])
       ]
     }
@@ -843,6 +863,15 @@ function parseCallback(data) {
     if (month < 1 || month > 12 || year < 2020) return null;
     return { kind: 'expenses', year, month };
   }
+  if (head === 'sb' && parts.length === 3 && ID.test(parts[1]) && ['ml', 'en'].includes(parts[2])) {
+    return { kind: 'savariBill', tripId: parts[1], lang: parts[2] };
+  }
+  if (head === 'dp' && parts.length === 3 && ID.test(parts[1]) && /^\d{6}$/.test(parts[2])) {
+    const year = Number(parts[2].slice(0, 4));
+    const month = Number(parts[2].slice(4));
+    if (month < 1 || month > 12 || year < 2020) return null;
+    return { kind: 'driverPdf', driverId: parts[1], year, month };
+  }
   if (head === 'd' && parts.length >= 2 && parts.length <= 3 && ID.test(parts[1])) {
     const action = parts[2] ?? 's';
     if (!['s', 't', 'p'].includes(action)) return null;
@@ -896,6 +925,8 @@ module.exports = {
   tripSummary,
   expenseSummary,
   undoKeyboard,
+  savariBillRow,
+  statementPdfButton,
   tripSavedText,
   expenseSavedText,
   UNDONE_TRIP,

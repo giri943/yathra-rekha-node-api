@@ -12,6 +12,23 @@ const {
   pageAndLimit, withoutProtected, foreignReference, serverError
 } = require('../utils/requestGuards');
 
+const KM_REQUIRED = 'തുടങ്ങിയതും തീർന്നതുമായ കി.മീ ചേർക്കുക. കരാർ ബില്ലിനൊപ്പമുള്ള ട്രിപ്പ് ഷീറ്റിൽ ഇത് വേണം.';
+const KM_ORDER = 'തീർന്ന കി.മീ തുടങ്ങിയ കി.മീ-യേക്കാൾ കൂടുതലാവണം.';
+
+const isReading = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
+/**
+ * What is wrong with a trip's meter readings, or null. Every trip needs a
+ * start and end reading now: savari fares are worked out from them, and a
+ * contract bill's trip sheet lists them. [trip] is the trip as it will be
+ * saved (for an edit, the stored trip with the changes applied).
+ */
+function kmProblem(trip) {
+  if (!isReading(trip.startKm) || !isReading(trip.endKm)) return KM_REQUIRED;
+  if (trip.endKm <= trip.startKm) return KM_ORDER;
+  return null;
+}
+
 const DRIVER_NOT_FOUND = 'ഈ ഡ്രൈവറെ കണ്ടെത്തിയില്ല. ഡ്രൈവറെ വീണ്ടും തിരഞ്ഞെടുക്കുക.';
 
 /**
@@ -156,8 +173,11 @@ router.post('/', auth, async (req, res) => {
       delete tripData.contractId;
     }
 
+    const kmError = kmProblem(tripData);
+    if (kmError) return res.status(400).json({ message: kmError });
+
     // Auto-calculate distance for all trips with km data
-    if (tripData.startKm && tripData.endKm) {
+    if (isReading(tripData.startKm) && isReading(tripData.endKm)) {
       tripData.distance = tripData.endKm - tripData.startKm;
     }
 
@@ -244,6 +264,19 @@ router.put('/:id', auth, async (req, res) => {
     // request reassign a trip to another account by sending a userId.
     const tripData = withoutProtected(req.body);
 
+    // The readings are checked when an edit touches them (the trip form
+    // always sends them). Other changes leave an older trip saved without
+    // readings alone, so it can still be marked paid.
+    if (['startKm', 'endKm', 'tripType'].some((key) => key in tripData)) {
+      const stored = await Trip.findOne({ _id: req.params.id, userId: req.user.id })
+        .select('tripType startKm endKm').lean();
+      if (!stored) {
+        return res.status(404).json({ message: 'Trip not found' });
+      }
+      const kmError = kmProblem({ ...stored, ...tripData });
+      if (kmError) return res.status(400).json({ message: kmError });
+    }
+
     const foreign = await foreignReference(req.user.id, [
       [Vehicle, tripData.vehicleId],
       [Contract, tripData.contractId]
@@ -264,7 +297,7 @@ router.put('/:id', auth, async (req, res) => {
     }
 
     // Auto-calculate distance for all trips with km data
-    if (tripData.startKm && tripData.endKm) {
+    if (isReading(tripData.startKm) && isReading(tripData.endKm)) {
       tripData.distance = tripData.endKm - tripData.startKm;
     }
 
