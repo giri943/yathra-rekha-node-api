@@ -483,7 +483,7 @@ test('Telegram bot', { skip }, async (t) => {
     await bot.handleUpdate(press(OWNER, toOwner[0].message_id, billButton.callback_data));
     const bills = sent('document');
     assert.deepEqual(bills.map((b) => b.chatId), [OWNER]);
-    assert.match(bills[0].filename, /^bill-ABC School-2026-10\.pdf$/);
+    assert.match(bills[0].filename, /^ABC School - ബിൽ - ഒക്ടോബർ 2026\.pdf$/);
     assert.ok(bills[0].size > 1000, 'a real PDF');
 
     // The statements. October had one trip, Raju's, already paid.
@@ -505,7 +505,7 @@ test('Telegram bot', { skip }, async (t) => {
     outbox = [];
     await bot.handleUpdate(press(OWNER, statement.message_id, pdfButton.callback_data));
     const pdf = sent('document')[0];
-    assert.match(pdf.filename, /^salary-Raju-2026-10\.pdf$/);
+    assert.match(pdf.filename, /^Raju - ശമ്പള കണക്ക് - ഒക്ടോബർ 2026\.pdf$/);
     assert.ok(pdf.size > 1000, 'a real PDF');
 
     // A month with none: said so, nothing sent.

@@ -5,7 +5,7 @@ const PDFDocument = require('pdfkit');
 const mongoose = require('mongoose');
 const { buildContractBill } = require('../services/contractBill');
 const { savariBillPdf } = require('../services/savariBill');
-const { contentDisposition } = require('../services/pdf/kit');
+const { contentDisposition, pdfFilename, periodName, fileDate } = require('../services/pdf/kit');
 const { buildDashboard } = require('../services/businessSummary');
 const User = require('../models/User');
 const Contract = require('../models/Contract');
@@ -64,23 +64,11 @@ router.get('/contract-billing/:contractId', authenticateToken, async (req, res) 
 
     res.setHeader('Content-Type', 'application/pdf');
 
-    // HTTP headers are ISO-8859-1 only. Interpolating a Malayalam contract
-    // name straight into Content-Disposition made Node throw ERR_INVALID_CHAR
-    // and the whole request 500 — so the filename is ASCII, with the real
-    // name carried in the RFC 5987 form that clients actually read.
-    const asciiName = contract.contractName
-      .replace(/[^\x20-\x7E]/g, '')
-      .replace(/["\\]/g, '')
-      .trim()
-      .slice(0, 40);
-    const fallbackName = `billing-${asciiName || 'contract'}-${Date.now()}.pdf`;
-    const unicodeName = `billing-${contract.contractName}-${Date.now()}.pdf`;
-
-    res.setHeader(
-      'Content-Disposition',
-      `inline; filename="${fallbackName}"; ` +
-        `filename*=UTF-8''${encodeURIComponent(unicodeName)}`
-    );
+    // "സെന്റ് മേരീസ് സ്കൂൾ - ബിൽ - നവംബർ 2026.pdf" (see pdfFilename)
+    res.setHeader('Content-Disposition', contentDisposition(
+      pdfFilename(contract.contractName, 'bill', periodName(startDate, endDate, lang), lang),
+      'bill.pdf'
+    ));
 
     doc.pipe(res);
 
@@ -112,10 +100,12 @@ router.get('/savari-bill/:tripId', authenticateToken, async (req, res) => {
     if (!bill) {
       return res.status(404).json({ message: 'ഈ സവാരി ട്രിപ്പ് കണ്ടെത്തിയില്ല' });
     }
-    const day = new Date(bill.trip.tripDate);
-    const stamp = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+    const day = fileDate(bill.trip.tripDate);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', contentDisposition('bill', bill.trip.clientName || 'savari', stamp));
+    res.setHeader('Content-Disposition', contentDisposition(
+      pdfFilename(bill.trip.clientName, 'bill', day, lang),
+      `bill-${day}.pdf`
+    ));
     res.send(bill.buffer);
   } catch (error) {
     console.error('Savari bill failed:', error);
