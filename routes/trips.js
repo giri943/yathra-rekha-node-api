@@ -8,6 +8,8 @@ const auth = require('../middleware/auth');
 const { queryFrom, containsRegex, vehicleIdsMatching } = require('../utils/search');
 const { startOfBusinessToday } = require('../utils/clock');
 const { sameName } = require('../utils/names');
+const mongoose = require('mongoose');
+const { lastReading } = require('../services/lastKm');
 const {
   pageAndLimit, withoutProtected, foreignReference, serverError
 } = require('../utils/requestGuards');
@@ -56,6 +58,31 @@ async function resolveDriver(userId, tripData) {
   }
   return null;
 }
+
+/**
+ * Where the vehicle's last trip ended, for the trip form to start the next
+ * one from. With ?date= (the new trip's date, as the app sends dates), only
+ * trips up to the end of that day count. Another user's vehicle simply has
+ * no trips here.
+ */
+router.get('/last-km', auth, async (req, res) => {
+  try {
+    const { vehicleId, date } = req.query;
+    if (!mongoose.isValidObjectId(vehicleId)) {
+      return res.status(400).json({ message: 'വാഹനം തിരഞ്ഞെടുക്കുക.' });
+    }
+    let before = null;
+    if (date) {
+      const day = new Date(date);
+      if (Number.isNaN(day.getTime())) return res.status(400).json({ message: 'തീയതി ശരിയല്ല.' });
+      before = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+    }
+    const last = await lastReading(req.user.id, vehicleId, before);
+    res.json(last || { endKm: null, tripDate: null });
+  } catch (error) {
+    serverError(res, error, 'last km');
+  }
+});
 
 // Get trips page data (trips + contracts + vehicles) in single call
 router.get('/', auth, async (req, res) => {

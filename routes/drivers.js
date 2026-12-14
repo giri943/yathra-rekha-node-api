@@ -6,7 +6,7 @@ const Trip = require('../models/Trip');
 const auth = require('../middleware/auth');
 const mongoose = require('mongoose');
 const { driverStatementPdf } = require('../services/driverStatement');
-const { contentDisposition } = require('../services/pdf/kit');
+const { contentDisposition, pdfFilename, monthName } = require('../services/pdf/kit');
 
 const DUPLICATE_NAME =
   'ഈ പേരിൽ ഒരു ഡ്രൈവർ ഇതിനകം ഉണ്ട്. വേർതിരിച്ചറിയാൻ പേരിൽ എന്തെങ്കിലും ചേർക്കുക';
@@ -165,8 +165,10 @@ router.get('/:id/statement', auth, async (req, res) => {
       return res.status(404).json({ message: 'ഈ ഡ്രൈവറെ കണ്ടെത്തിയില്ല' });
     }
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition',
-      contentDisposition('salary', statement.driver.name, `${year}-${String(month).padStart(2, '0')}`));
+    res.setHeader('Content-Disposition', contentDisposition(
+      pdfFilename(statement.driver.name, 'salary', monthName(year, month, lang), lang),
+      `salary-${year}-${String(month).padStart(2, '0')}.pdf`
+    ));
     res.send(statement.buffer);
   } catch (error) {
     console.error('Driver statement failed:', error);

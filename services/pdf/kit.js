@@ -35,16 +35,71 @@ function asciiName(text, fallback) {
   return ascii || fallback;
 }
 
+const MONTHS = {
+  ml: ['ജനുവരി', 'ഫെബ്രുവരി', 'മാർച്ച്', 'ഏപ്രിൽ', 'മെയ്', 'ജൂൺ',
+    'ജൂലൈ', 'ഓഗസ്റ്റ്', 'സെപ്റ്റംബർ', 'ഒക്ടോബർ', 'നവംബർ', 'ഡിസംബർ'],
+  en: ['January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'],
+};
+
+/** "നവംബർ 2026" / "November 2026". */
+const monthName = (year, month, lang) => `${(MONTHS[lang] || MONTHS.en)[month - 1]} ${year}`;
+
+const pad = (n) => String(n).padStart(2, '0');
+/** "14-12-2026": a date as it can sit in a file name (no slashes). */
+const fileDate = (date) => {
+  const d = new Date(date);
+  return `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}`;
+};
+
 /**
- * Content-Disposition for a PDF named [name]. HTTP headers are ISO-8859-1
- * only: a Malayalam name straight in the header made Node throw
- * ERR_INVALID_CHAR and the request 500. So the plain filename is ASCII and
- * the real name rides in the RFC 5987 form clients actually read.
+ * A bill's period for its file name: the month's name when [start]–[end] is
+ * one whole calendar month (what the app and Telegram ask for), otherwise the
+ * two dates.
  */
-function contentDisposition(prefix, name, suffix) {
-  const fallback = `${prefix}-${asciiName(name, 'document')}-${suffix}.pdf`;
-  const unicode = `${prefix}-${name}-${suffix}.pdf`;
-  return `inline; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(unicode)}`;
+function periodName(start, end, lang) {
+  if (!start || !end) return null;
+  const a = new Date(start);
+  const b = new Date(end);
+  const wholeMonth = a.getDate() === 1
+    && b.getFullYear() === a.getFullYear() && b.getMonth() === a.getMonth()
+    && new Date(b.getFullYear(), b.getMonth(), b.getDate() + 1).getMonth() !== b.getMonth();
+  return wholeMonth ? monthName(a.getFullYear(), a.getMonth() + 1, lang) : `${fileDate(a)} – ${fileDate(b)}`;
+}
+
+const FILE_WORDS = {
+  bill: { ml: 'ബിൽ', en: 'Bill' },
+  salary: { ml: 'ശമ്പള കണക്ക്', en: 'Salary statement' },
+};
+
+/**
+ * The file name of a PDF, the same in the app, Telegram and the browser:
+ * who it is for first, so a folder of them sorts by customer or driver, then
+ * what it is, then when. "സെന്റ് മേരീസ് സ്കൂൾ - ബിൽ - നവംബർ 2026.pdf".
+ * Characters phones can't save in a file name are dropped.
+ */
+function pdfFilename(name, kind, when, lang) {
+  const words = FILE_WORDS[kind] || FILE_WORDS.bill;
+  const who = String(name || '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60);
+  return `${[who, words[lang === 'en' ? 'en' : 'ml'], when].filter(Boolean).join(' - ')}.pdf`;
+}
+
+/**
+ * Content-Disposition for a PDF called [filename]. HTTP headers are
+ * ISO-8859-1 only: a Malayalam name straight in the header made Node throw
+ * ERR_INVALID_CHAR and the request 500. So the plain filename is [fallback]
+ * (ASCII) and the real name rides in the RFC 5987 form clients actually read.
+ */
+function contentDisposition(filename, fallback) {
+  const plain = asciiName(fallback, 'document.pdf');
+  // encodeURIComponent leaves ' ( ) * alone, but RFC 5987 needs them escaped.
+  const encoded = encodeURIComponent(filename)
+    .replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `inline; filename="${plain}"; filename*=UTF-8''${encoded}`;
 }
 
 /**
@@ -239,5 +294,6 @@ async function pdfBuffer(PDFDocument, draw) {
 
 module.exports = {
   pdfKit, pdfBuffer, formatDate, asciiName, contentDisposition,
+  monthName, fileDate, periodName, pdfFilename,
   INK, MUTED, RULE, SHADE, ACCENT, FONT_PATH
 };

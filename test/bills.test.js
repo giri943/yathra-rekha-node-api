@@ -12,6 +12,7 @@ const PDFDocument = require('pdfkit');
 const { buildContractBill } = require('../services/contractBill');
 const { buildSavariBill, fareLines } = require('../services/savariBill');
 const { buildDriverStatement, statementTotals } = require('../services/driverStatement');
+const { pdfFilename, periodName, contentDisposition } = require('../services/pdf/kit');
 
 /** Lays out a PDF with [draw] and returns every text written, page by page. */
 function record(draw) {
@@ -43,7 +44,7 @@ const contract = {
   vehicleId: { vehicleNumber: 'KL-07-AB-1234', model: 'Etios' }
 };
 const contractTrips = [
-  { tripDate: new Date(2026, 10, 3), startKm: 12000, endKm: 12026, distance: 26, tripRate: 1000 },
+  { tripDate: new Date(2026, 10, 3), startKm: 12000, endKm: 12026, distance: 26, tripRate: 1000, driverName: 'Raju' },
   { tripDate: new Date(2026, 10, 4), startKm: 12026, endKm: 12046, distance: 20, tripRate: 1000 },
   // Saved before km were needed: no readings.
   { tripDate: new Date(2026, 10, 5), distance: null, tripRate: 1000 }
@@ -61,13 +62,16 @@ test('contract bill: the bill, then the trip sheet on its own page', () => {
   assert.ok(bill.includes('BILL'));
   assert.ok(bill.includes('₹3,000'));
   assert.ok(!bill.includes('TRIP SHEET'));
+  assert.ok(!bill.includes('Distance') && !bill.includes('Total distance'), 'distance lives on the trip sheet only');
+  assert.ok(!bill.some((t) => / km$/.test(t)), 'no km figures on the bill');
 
   assert.equal(sheet[0], 'TRIP SHEET');
   assert.ok(sheet.includes('ABC School'));
   assert.ok(sheet.includes('01/11/2026 – 30/11/2026'), 'the month it is for');
-  for (const heading of ['Start km', 'End km', 'Distance']) assert.ok(sheet.includes(heading));
+  for (const heading of ['Driver', 'Start km', 'End km', 'Distance']) assert.ok(sheet.includes(heading));
+  assert.ok(sheet.includes('Raju'), 'the driver of each trip');
   assert.ok(sheet.includes('12,000') && sheet.includes('12,026') && sheet.includes('12,046'));
-  assert.ok(sheet.includes('—'), 'a trip without readings shows a dash');
+  assert.ok(sheet.filter((t) => t === '—').length >= 4, 'no driver and no readings show a dash');
   assert.ok(sheet.includes('46 km'), 'total distance');
   assert.ok(!sheet.some((t) => t.includes('₹')), 'no money on the trip sheet');
 });
@@ -76,6 +80,7 @@ test('contract bill: Malayalam trip sheet; no sheet when there were no trips', (
   const ml = record((doc) => buildContractBill(doc, { contract, trips: contractTrips, owner, lang: 'ml' }));
   assert.equal(ml.pages[1][0], 'ട്രിപ്പ് ഷീറ്റ്');
   assert.ok(ml.pages[1].includes('തുടങ്ങിയ കി.മീ'));
+  assert.ok(ml.pages[1].includes('ഡ്രൈവർ'));
 
   const empty = record((doc) => buildContractBill(doc, { contract, trips: [], owner, lang: 'en' }));
   assert.equal(empty.pages.length, 1);
@@ -92,6 +97,25 @@ test('contract bill: a long month continues the table on the next page', () => {
   const sheetStart = pages.findIndex((p) => p[0] === 'TRIP SHEET');
   assert.ok(sheetStart > 0);
   assert.ok(pages[sheetStart + 1].includes('Start km'), 'the header repeats on the next page');
+});
+
+// ---------------------------------------------------------- file names
+
+test('pdf file names: who, what, when; same in both languages', () => {
+  const nov = periodName(new Date(2026, 10, 1), new Date(2026, 10, 30, 23, 59, 59, 999), 'ml');
+  assert.equal(nov, 'നവംബർ 2026');
+  assert.equal(periodName(new Date(2026, 10, 1), new Date(2026, 10, 30), 'en'), 'November 2026');
+  assert.equal(periodName(new Date(2026, 10, 1), new Date(2026, 10, 15), 'en'), '01-11-2026 – 15-11-2026');
+  assert.equal(periodName(null, new Date(), 'en'), null);
+
+  assert.equal(pdfFilename('സെന്റ് മേരീസ് സ്കൂൾ', 'bill', nov, 'ml'), 'സെന്റ് മേരീസ് സ്കൂൾ - ബിൽ - നവംബർ 2026.pdf');
+  assert.equal(pdfFilename('Keshavan', 'salary', 'November 2026', 'en'), 'Keshavan - Salary statement - November 2026.pdf');
+  assert.equal(pdfFilename('A/B: "C"*?', 'bill', '14-12-2026', 'en'), 'A B C - Bill - 14-12-2026.pdf', 'characters phones refuse are dropped');
+  assert.equal(pdfFilename('', 'bill', null, 'en'), 'Bill.pdf');
+  assert.ok(pdfFilename('x'.repeat(200), 'bill', null, 'en').length < 80, 'a long name is cut');
+
+  const header = contentDisposition("St Mary's - Bill.pdf", 'bill.pdf');
+  assert.match(header, /^inline; filename="bill\.pdf"; filename\*=UTF-8''St%20Mary%27s%20-%20Bill\.pdf$/);
 });
 
 // ---------------------------------------------------------- savari bill
@@ -289,7 +313,7 @@ test('HTTP: km rules, savari bill and driver statement', { skip }, async (t) => 
     assert.equal(bill.status, 200);
     assert.equal(bill.headers.get('content-type'), 'application/pdf');
     assert.equal(bill.buffer.subarray(0, 5).toString(), '%PDF-');
-    assert.match(bill.headers.get('content-disposition'), /filename="bill-Kunjumon-2026-11-20\.pdf"/);
+    assert.match(bill.headers.get('content-disposition'), /filename="bill-20-11-2026\.pdf"; filename\*=UTF-8''Kunjumon%20-%20Bill%20-%2020-11-2026\.pdf/);
 
     assert.equal((await call('GET', `/api/reports/savari-bill/${trip.json._id}`, { token: B })).status, 404);
     const contractTrip = await Trip.findOne({ tripType: 'contract' });
@@ -297,12 +321,53 @@ test('HTTP: km rules, savari bill and driver statement', { skip }, async (t) => 
     assert.equal((await call('GET', '/api/reports/savari-bill/not-an-id', { token: A })).status, 404);
   });
 
+  await t.test('last km: where the vehicle last stopped, up to the trip date', async () => {
+    const other = await call('POST', '/api/vehicles', { token: A, body: {
+      vehicleNumber: 'KL07CD5678', model: 'Dzire', manufacturer: 'Maruti',
+      insuranceExpiry: '2027-01-10T00:00:00.000', taxDate: '2027-02-10T00:00:00.000',
+      testDate: '2027-03-10T00:00:00.000', pollutionDate: '2027-04-10T00:00:00.000',
+      classificationId: String(cls._id)
+    } });
+    assert.equal(other.status, 201);
+    const v = other.json._id;
+    const lastKm = async (query, token = A) => call('GET', `/api/trips/last-km?${query}`, { token });
+
+    assert.deepEqual((await lastKm(`vehicleId=${v}`)).json, { endKm: null, tripDate: null }, 'no trips yet');
+
+    const add = async (tripDate, startKm, endKm) => {
+      const r = await call('POST', '/api/trips', { token: A, body: tripBody({ vehicleId: v, tripDate, startKm, endKm }) });
+      assert.equal(r.status, 201, JSON.stringify(r.json));
+    };
+    await add('2026-12-10T00:00:00.000', 44000, 44030);
+    await add('2026-12-12T00:00:00.000', 44030, 44042);
+    await add('2026-12-12T00:00:00.000', 44042, 44060); // second trip that day, saved later
+    await add('2026-12-05T00:00:00.000', 43950, 43990); // entered late for an earlier day
+
+    const latest = await lastKm(`vehicleId=${v}`);
+    assert.equal(latest.status, 200);
+    assert.equal(latest.json.endKm, 44060, 'the last trip saved on the latest day');
+    assert.equal(new Date(latest.json.tripDate).getDate(), 12);
+
+    assert.equal((await lastKm(`vehicleId=${v}&date=2026-12-12T00:00:00.000`)).json.endKm, 44060, 'trips that same day count');
+    assert.equal((await lastKm(`vehicleId=${v}&date=2026-12-11T00:00:00.000`)).json.endKm, 44030);
+    assert.equal((await lastKm(`vehicleId=${v}&date=2026-12-07T00:00:00.000`)).json.endKm, 43990);
+    assert.equal((await lastKm(`vehicleId=${v}&date=2026-12-01T00:00:00.000`)).json.endKm, null, 'nothing before');
+
+    assert.equal((await lastKm(`vehicleId=${v}`, B)).json.endKm, null, "another owner's vehicle has nothing");
+    assert.equal((await lastKm('vehicleId=nope')).status, 400);
+    assert.equal((await lastKm('')).status, 400);
+    assert.equal((await lastKm(`vehicleId=${v}&date=garbage`)).status, 400);
+    assert.equal((await call('GET', `/api/trips/last-km?vehicleId=${v}`)).status, 401);
+  });
+
   await t.test('driver statement: own driver, a real month', async () => {
     const pdf = await call('GET', `/api/drivers/${driverId}/statement?year=2026&month=11&lang=ml`, { token: A });
     assert.equal(pdf.status, 200);
     assert.equal(pdf.headers.get('content-type'), 'application/pdf');
     assert.equal(pdf.buffer.subarray(0, 5).toString(), '%PDF-');
-    assert.match(pdf.headers.get('content-disposition'), /filename="salary-Raju-2026-11\.pdf"/);
+    assert.match(pdf.headers.get('content-disposition'), /filename="salary-2026-11\.pdf"; filename\*=UTF-8''/);
+    const named = decodeURIComponent(pdf.headers.get('content-disposition').split("UTF-8''")[1]);
+    assert.equal(named, 'Raju - ശമ്പള കണക്ക് - നവംബർ 2026.pdf');
 
     assert.equal((await call('GET', `/api/drivers/${driverId}/statement?year=2026&month=13`, { token: A })).status, 400);
     assert.equal((await call('GET', `/api/drivers/${driverId}/statement`, { token: A })).status, 400);
