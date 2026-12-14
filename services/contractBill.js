@@ -25,6 +25,7 @@ const LABELS = {
     tripSheet: 'ട്രിപ്പ് ഷീറ്റ്',
     startKm: 'തുടങ്ങിയ കി.മീ',
     endKm: 'തീർന്ന കി.മീ',
+    driver: 'ഡ്രൈവർ',
   },
   en: {
     title: 'BILL',
@@ -48,23 +49,25 @@ const LABELS = {
     tripSheet: 'TRIP SHEET',
     startKm: 'Start km',
     endKm: 'End km',
+    driver: 'Driver',
   },
 };
 
 const hasReading = (value) => typeof value === 'number' && Number.isFinite(value);
 
 /**
- * Lays out a contract bill on [doc] (a PDFKit document): the bill, then the
- * month's trip sheet (start and end meter reading of every trip) on its own
- * page, which customers ask for to check the distances.
+ * Lays out a contract bill on [doc] (a PDFKit document): the bill (dates and
+ * amounts), then the month's trip sheet on its own page: driver, start and end
+ * meter reading and distance of every trip, which customers ask for to check
+ * the distances. Distance is on the sheet only, next to the readings that
+ * prove it.
  *
- * Deliberately leaves out the driver and the owner's trip notes: this is the
- * customer's copy, and those were internal ("രാവിലത്തെ ട്രിപ്പ്" printed on
- * a client's bill).
+ * Leaves out the owner's trip notes: this is the customer's copy, and those
+ * were internal ("രാവിലത്തെ ട്രിപ്പ്" printed on a client's bill).
  *
  * @param {object} data
  *   contract  {contractName, rate, contactPhone, vehicleId?: {vehicleNumber, model}}
- *   trips     [{tripDate, startKm, endKm, distance, tripRate, vehicleId?: {vehicleNumber}}], oldest first
+ *   trips     [{tripDate, startKm, endKm, distance, tripRate, driverName, vehicleId?: {vehicleNumber}}], oldest first
  *   owner     {name, phone} — who the bill is from
  *   lang      'ml' | 'en'
  *   startDate, endDate  optional billing period
@@ -97,17 +100,15 @@ function buildContractBill(doc, { contract, trips, owner, lang = 'en', startDate
 
   y = kit.table(
     [
-      { key: 'no', title: L.no, width: 40 },
-      { key: 'date', title: L.date, width: 95 },
-      { key: 'vehicle', title: L.vehicle, width: 150 },
-      { key: 'distance', title: L.distance, width: 90, align: 'right' },
+      { key: 'no', title: L.no, width: 50 },
+      { key: 'date', title: L.date, width: 130 },
+      { key: 'vehicle', title: L.vehicle, width: 170 },
       { key: 'amount', title: L.amount, width: null, align: 'right' },
     ],
     trips.map((trip, index) => ({
       no: String(index + 1),
       date: formatDate(trip.tripDate),
       vehicle: vehicleOf(trip),
-      distance: trip.distance ? km(trip.distance) : '—',
       amount: money(trip.tripRate),
     })),
     y,
@@ -118,7 +119,6 @@ function buildContractBill(doc, { contract, trips, owner, lang = 'en', startDate
   const totalDistance = trips.reduce((sum, t) => sum + (t.distance || 0), 0);
   y = kit.totals([
     { label: L.trips, value: String(trips.length) },
-    { label: L.totalDistance, value: km(totalDistance) },
     { label: L.total, value: money(totalAmount), strong: true },
   ], y);
   kit.footer(L.thanks, L.generated, y);
@@ -131,17 +131,20 @@ function buildContractBill(doc, { contract, trips, owner, lang = 'en', startDate
     y = kit.pairs([billedTo], [period, vehicleItem], y) + 24;
     y = kit.table(
       [
-        { key: 'no', title: L.no, width: 40 },
-        { key: 'date', title: L.date, width: 90 },
-        { key: 'vehicle', title: L.vehicle, width: 115 },
-        { key: 'start', title: L.startKm, width: 90, align: 'right' },
-        { key: 'end', title: L.endKm, width: 90, align: 'right' },
+        // Sized so a registration number and a date stay on one line.
+        { key: 'no', title: L.no, width: 34 },
+        { key: 'date', title: L.date, width: 76 },
+        { key: 'vehicle', title: L.vehicle, width: 104 },
+        { key: 'driver', title: L.driver, width: 86 },
+        { key: 'start', title: L.startKm, width: 64, align: 'right' },
+        { key: 'end', title: L.endKm, width: 64, align: 'right' },
         { key: 'distance', title: L.distance, width: null, align: 'right' },
       ],
       trips.map((trip, index) => ({
         no: String(index + 1),
         date: formatDate(trip.tripDate),
         vehicle: vehicleOf(trip),
+        driver: trip.driverName || '—',
         start: hasReading(trip.startKm) ? kit.number(trip.startKm) : '—',
         end: hasReading(trip.endKm) ? kit.number(trip.endKm) : '—',
         distance: trip.distance ? km(trip.distance) : '—',

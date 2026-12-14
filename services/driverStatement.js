@@ -2,14 +2,8 @@ const PDFDocument = require('pdfkit');
 const Driver = require('../models/Driver');
 const Trip = require('../models/Trip');
 const User = require('../models/User');
-const { pdfKit, pdfBuffer, formatDate } = require('./pdf/kit');
+const { pdfKit, pdfBuffer, formatDate, monthName } = require('./pdf/kit');
 
-const MONTHS = {
-  ml: ['ജനുവരി', 'ഫെബ്രുവരി', 'മാർച്ച്', 'ഏപ്രിൽ', 'മെയ്', 'ജൂൺ',
-    'ജൂലൈ', 'ഓഗസ്റ്റ്', 'സെപ്റ്റംബർ', 'ഒക്ടോബർ', 'നവംബർ', 'ഡിസംബർ'],
-  en: ['January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December'],
-};
 
 /// The statement's labels. It goes to the driver, so it is in the language
 /// the driver reads, chosen when it is made.
@@ -66,7 +60,6 @@ const LABELS = {
   },
 };
 
-const monthName = (year, month, lang) => `${(MONTHS[lang] || MONTHS.en)[month - 1]} ${year}`;
 
 /** A month's first and last instant, in the stored dates' wall clock. */
 const monthSpan = (year, month) => ({
