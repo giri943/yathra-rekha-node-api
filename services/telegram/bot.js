@@ -21,6 +21,7 @@ const Contract = require('../../models/Contract');
 const Driver = require('../../models/Driver');
 const { buildDashboard } = require('../businessSummary');
 const { contractBillPdf, contractsWithTrips } = require('../contractBillPdf');
+const { pdfFilename, monthName } = require('../pdf/kit');
 const { businessNow } = require('../../utils/clock');
 const { normaliseName } = require('../../utils/names');
 const { safeSend, sendToChats, safeEdit, safeEditMarkup } = require('./send');
@@ -508,8 +509,7 @@ async function sendContractBills(userId, chats, year, month) {
   for (const contractId of contractIds) {
     const bill = await contractBillPdf({ userId, contractId, start, end, lang: 'ml' });
     if (!bill) continue;
-    const ascii = bill.contract.contractName.replace(/[^A-Za-z0-9 _-]/g, '').trim().slice(0, 40);
-    const filename = `bill-${ascii || 'contract'}-${year}-${String(month).padStart(2, '0')}.pdf`;
+    const filename = pdfFilename(bill.contract.contractName, 'bill', monthName(year, month, 'ml'), 'ml');
     const caption = `${bill.contract.contractName} · ${fmt.monthYear(year, month)} ബിൽ`;
     for (const chat of chats) {
       try {

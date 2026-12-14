@@ -536,7 +536,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     await tap('Bill (English)');
     const pdf = sent('document')[0];
     assert.ok(pdf, 'the bill was sent');
-    assert.match(pdf.filename, /^bill-Kunjumon-\d{4}-\d{2}-\d{2}\.pdf$/);
+    assert.match(pdf.filename, /^Kunjumon - (ബിൽ|Bill) - \d{2}-\d{2}-\d{4}\.pdf$/);
     assert.ok(pdf.size > 1000);
     assert.match(lastAnswer(), /ബിൽ താഴെ/);
 
@@ -613,7 +613,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     await tap('മലയാളം');
     const pdf = sent('document')[0];
     assert.ok(pdf, 'the PDF was sent');
-    assert.match(pdf.filename, /^bill-ABC School-\d{4}-\d{2}\.pdf$/);
+    assert.match(pdf.filename, /^ABC School - (ബിൽ|Bill) - \S+ \d{4}\.pdf$/);
     assert.ok(pdf.size > 1000);
     assert.match(shownText(pickerId), /ബിൽ താഴെ/);
   });
@@ -650,7 +650,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     await pressData(pickerId, pdfButtons[0].callback_data);
     const statement = sent('document')[0];
     assert.ok(statement, 'the statement was sent');
-    assert.match(statement.filename, /^salary-Girish-\d{4}-\d{2}\.pdf$/);
+    assert.match(statement.filename, /^Girish - ശമ്പള കണക്ക് - \S+ \d{4}\.pdf$/);
     assert.match(statement.caption, /Girish · \S+ \d{4} ശമ്പള കണക്ക്/);
 
     await tap('അവസാന 10 ട്രിപ്പ്');

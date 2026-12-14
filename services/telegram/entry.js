@@ -27,6 +27,8 @@ const Driver = require('../../models/Driver');
 const { contractBillPdf } = require('../contractBillPdf');
 const { savariBillPdf } = require('../savariBill');
 const { driverStatementPdf } = require('../driverStatement');
+const { pdfFilename, fileDate, monthName: pdfMonth } = require('../pdf/kit');
+const { lastEndKm } = require('../lastKm');
 const math = require('../tripMath');
 const { businessNow, startOfBusinessToday } = require('../../utils/clock');
 const { sameName } = require('../../utils/names');
@@ -106,14 +108,6 @@ const findOwned = (Model, userId, id) => (id
   ? Model.findOne({ _id: id, userId }).lean().catch(() => null)
   : Promise.resolve(null));
 
-/** Where the vehicle's last trip ended: the next one usually starts there. */
-async function lastEndKm(userId, vehicleId) {
-  const trip = await Trip.findOne({ userId, vehicleId, endKm: { $ne: null } })
-    .sort({ tripDate: -1, createdAt: -1 })
-    .select('endKm')
-    .lean();
-  return typeof trip?.endKm === 'number' ? trip.endKm : null;
-}
 
 // ------------------------------------------------------------------ prompts
 
@@ -973,8 +967,7 @@ async function bill(link, query, { contractId, year, month, lang }) {
   await safeEdit(chatId, messageId, ef.billMaking(contract.contractName, year, month));
   const made = await contractBillPdf({ userId: link.userId, contractId: contract._id, start, end, lang });
   if (!made) return 'ഈ കരാർ ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
-  const ascii = contract.contractName.replace(/[^A-Za-z0-9 _-]/g, '').trim().slice(0, 40);
-  const filename = `bill-${ascii || 'contract'}-${year}-${String(month).padStart(2, '0')}.pdf`;
+  const filename = pdfFilename(contract.contractName, 'bill', pdfMonth(year, month, lang), lang);
   try {
     await api.sendDocument(chatId, made.buffer, filename, `${contract.contractName} · ബിൽ`);
   } catch (error) {
@@ -1154,11 +1147,9 @@ async function driver(link, query, { driverId, action }) {
 async function savariBill(link, query, { tripId, lang }) {
   const made = await savariBillPdf({ userId: link.userId, tripId, lang });
   if (!made) return ef.GONE_TRIP;
-  const day = new Date(made.trip.tripDate);
-  const stamp = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
-  const ascii = String(made.trip.clientName || '').replace(/[^A-Za-z0-9 _-]/g, '').trim().slice(0, 40);
+  const filename = pdfFilename(made.trip.clientName, 'bill', fileDate(made.trip.tripDate), lang);
   try {
-    await api.sendDocument(query.message.chat.id, made.buffer, `bill-${ascii || 'savari'}-${stamp}.pdf`,
+    await api.sendDocument(query.message.chat.id, made.buffer, filename,
       `${made.trip.clientName} · ബിൽ`);
   } catch (error) {
     console.error('Telegram savari bill send failed:', error.message);
@@ -1172,11 +1163,10 @@ async function driverPdf(link, query, { driverId, year, month }) {
   const made = await driverStatementPdf({ userId: link.userId, driverId, year, month, lang: 'ml' });
   if (!made) return 'ഈ ഡ്രൈവറെ ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
   if (made.totals.tripCount === 0) return 'ആ മാസം ട്രിപ്പുകൾ ഇല്ല';
-  const ascii = String(made.driver.name).replace(/[^A-Za-z0-9 _-]/g, '').trim().slice(0, 40);
   const caption = `${made.driver.name} · ${monthYear(year, month)} ശമ്പള കണക്ക്`;
   try {
     await api.sendDocument(query.message.chat.id, made.buffer,
-      `salary-${ascii || 'driver'}-${year}-${String(month).padStart(2, '0')}.pdf`, caption);
+      pdfFilename(made.driver.name, 'salary', pdfMonth(year, month, 'ml'), 'ml'), caption);
   } catch (error) {
     console.error('Telegram statement send failed:', error.message);
     return 'PDF അയക്കാനായില്ല. ഒന്നുകൂടി ശ്രമിക്കാമോ?';
