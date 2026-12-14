@@ -498,6 +498,16 @@ test('Telegram bot', { skip }, async (t) => {
     const whatsApp = statement.extra.reply_markup.inline_keyboard[0][0];
     assert.match(whatsApp.url, /^https:\/\/wa\.me\/919876500000\?text=/);
 
+    // And the same month as a PDF statement to hand him.
+    const pdfButton = statement.extra.reply_markup.inline_keyboard[1][0];
+    assert.equal(pdfButton.text, '📄 PDF ആയി');
+    assert.match(pdfButton.callback_data, /^dp:[a-f0-9]{24}:202610$/);
+    outbox = [];
+    await bot.handleUpdate(press(OWNER, statement.message_id, pdfButton.callback_data));
+    const pdf = sent('document')[0];
+    assert.match(pdf.filename, /^salary-Raju-2026-10\.pdf$/);
+    assert.ok(pdf.size > 1000, 'a real PDF');
+
     // A month with none: said so, nothing sent.
     outbox = [];
     await bot.handleUpdate(press(OWNER, toOwner[0].message_id, 'mb:202601'));

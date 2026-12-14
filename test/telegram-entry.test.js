@@ -233,6 +233,12 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     assert.equal(trip.userId, userId);
   });
 
+  await t.test('a saved savari trip offers its bill straight away', async () => {
+    const saved = findButton('പിൻവലിക്കുക');
+    const bills = screen.get(saved.messageId).markup.inline_keyboard.flat().map((b) => b.text);
+    assert.deepEqual(bills, ['↩️ പിൻവലിക്കുക', '📄 ബിൽ', '📄 Bill (English)']);
+  });
+
   await t.test('pressing save twice saves once', async () => {
     const { messageId } = findButton('പിൻവലിക്കുക');
     const staleSave = outbox.find((m) => m.kind === 'send' && /ട്രിപ്പ് ഒന്ന് നോക്കൂ/.test(m.text));
@@ -255,7 +261,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     await tap('ABC School');
     await tap('Girish');
     await tap('ഇന്നലെ');
-    assert.ok(findButton('കി.മീ ഇല്ലാതെ'), 'km are optional for contract trips');
+    assert.throws(() => findButton('കി.മീ ഇല്ലാതെ'), /No button/, 'every trip needs its km: the bill\'s trip sheet lists them');
     await say('500');
     await say('526');
     const summary = lastSent().text;
@@ -283,19 +289,28 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     assert.equal(trip.tripDate.getTime(), yesterday.getTime());
   });
 
-  await t.test('a contract trip without km', async () => {
+  await t.test('an entry begun without km (before they were needed) asks for them at Save', async () => {
     await say('➕ ട്രിപ്പ്');
     await tap('കരാർ');
     await tap('ABC School');
     await tap('Girish');
     await tap('ഇന്ന്');
-    await tap('കി.മീ ഇല്ലാതെ');
-    assert.match(lastSent().text, /👍 <b>ലാഭം ₹750<\/b>/);
+    await say('600');
+    await say('620');
+    // As an entry that skipped the km under the old rule would be.
+    await TelegramLink.updateOne({ chatId: OWNER },
+      { $set: { 'flow.data.startKm': null, 'flow.data.endKm': null } });
+    const before = await Trip.countDocuments();
     await tap('സേവ് ചെയ്യുക');
-    const trip = await Trip.findOne({ tripType: 'contract', distance: null }).lean();
-    assert.ok(trip);
-    assert.equal(trip.excessKm, null);
-    assert.equal(trip.averageDistanceUsed, null);
+    assert.equal(await Trip.countDocuments(), before, 'nothing saved without km');
+    assert.equal((await flowOf()).step, 'startKm');
+    assert.match(lastSent().text, /തുടങ്ങുമ്പോൾ മീറ്ററിൽ/);
+    await say('600');
+    await say('620');
+    await tap('സേവ് ചെയ്യുക');
+    assert.equal(await Trip.countDocuments(), before + 1);
+    const trip = await Trip.findOne({ tripType: 'contract', startKm: 600 }).lean();
+    assert.equal(trip.distance, 20);
   });
 
   await t.test('a vehicle without rates asks the fare; a new driver is added on the way', async () => {
@@ -516,6 +531,15 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     const links = details.extra.reply_markup.inline_keyboard.flat().filter((b) => b.url);
     assert.deepEqual(links.map((b) => b.url), ['https://wa.me/919895022222'], 'WhatsApp for the driver; the client gave no number');
 
+    // The passenger's bill, in English, from the trip's card.
+    outbox = [];
+    await tap('Bill (English)');
+    const pdf = sent('document')[0];
+    assert.ok(pdf, 'the bill was sent');
+    assert.match(pdf.filename, /^bill-Kunjumon-\d{4}-\d{2}-\d{2}\.pdf$/);
+    assert.ok(pdf.size > 1000);
+    assert.match(lastAnswer(), /ബിൽ താഴെ/);
+
     await tap('നീക്കം ചെയ്യുക');
     await tap('വേണ്ട');
     assert.equal(await Trip.countDocuments({ clientName: 'Kunjumon' }), 1);
@@ -618,6 +642,17 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     const waLink = screen.get(pickerId).markup.inline_keyboard.flat().find((b) => b.url);
     assert.equal(waLink.url, 'https://wa.me/919876543210');
 
+    // This month's statement as a PDF, to forward to him.
+    const pdfButtons = screen.get(pickerId).markup.inline_keyboard.flat().filter((b) => b.text.includes('PDF'));
+    assert.ok(pdfButtons.length >= 1, 'a PDF for each month he drove');
+    assert.ok(pdfButtons.every((b) => Buffer.byteLength(b.callback_data) <= 64));
+    outbox = [];
+    await pressData(pickerId, pdfButtons[0].callback_data);
+    const statement = sent('document')[0];
+    assert.ok(statement, 'the statement was sent');
+    assert.match(statement.filename, /^salary-Girish-\d{4}-\d{2}\.pdf$/);
+    assert.match(statement.caption, /Girish · \S+ \d{4} ശമ്പള കണക്ക്/);
+
     await tap('അവസാന 10 ട്രിപ്പ്');
     assert.match(lastSent().text, /Girish<\/b>-ന്റെ അവസാന ട്രിപ്പുകൾ/);
 
@@ -640,6 +675,9 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     await pressData(1, `b:${contract._id}:202611:ml`, OTHER);
     await pressData(1, `d:${girish._id}`, OTHER);
     await pressData(1, `d:${girish._id}:p`, OTHER);
+    await pressData(1, `dp:${girish._id}:202611`, OTHER);
+    const savariTrip = await Trip.findOne({ userId, tripType: 'savari' }).lean();
+    await pressData(1, `sb:${savariTrip._id}:ml`, OTHER);
     assert.ok(await Trip.exists({ _id: trip._id }), 'not deleted');
     assert.equal(sent().length, 0, 'nothing of the owner\'s was sent');
     assert.equal(sent('document').length, 0);

@@ -4,6 +4,9 @@ const router = express.Router();
 const Driver = require('../models/Driver');
 const Trip = require('../models/Trip');
 const auth = require('../middleware/auth');
+const mongoose = require('mongoose');
+const { driverStatementPdf } = require('../services/driverStatement');
+const { contentDisposition } = require('../services/pdf/kit');
 
 const DUPLICATE_NAME =
   'ഈ പേരിൽ ഒരു ഡ്രൈവർ ഇതിനകം ഉണ്ട്. വേർതിരിച്ചറിയാൻ പേരിൽ എന്തെങ്കിലും ചേർക്കുക';
@@ -141,6 +144,33 @@ router.get('/:id/summary', auth, async (req, res) => {
     res.json({ driver, allTime, thisMonth, unpaid, asOf });
   } catch (error) {
     res.status(500).json({ message: 'വിവരങ്ങൾ കിട്ടിയില്ല. വീണ്ടും ശ്രമിക്കുക.' });
+  }
+});
+
+// One driver's month as a PDF statement (trips, salary, paid, balance), to
+// give the driver. ?year=2026&month=11 (1–12), &lang=ml|en (Malayalam unless
+// asked otherwise).
+router.get('/:id/statement', auth, async (req, res) => {
+  try {
+    const year = Number(req.query.year);
+    const month = Number(req.query.month);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100 || !Number.isInteger(month) || month < 1 || month > 12) {
+      return res.status(400).json({ message: 'മാസം ശരിയല്ല' });
+    }
+    const lang = req.query.lang === 'en' ? 'en' : 'ml';
+    const statement = mongoose.isValidObjectId(req.params.id)
+      ? await driverStatementPdf({ userId: req.user.id, driverId: req.params.id, year, month, lang })
+      : null;
+    if (!statement) {
+      return res.status(404).json({ message: 'ഈ ഡ്രൈവറെ കണ്ടെത്തിയില്ല' });
+    }
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition',
+      contentDisposition('salary', statement.driver.name, `${year}-${String(month).padStart(2, '0')}`));
+    res.send(statement.buffer);
+  } catch (error) {
+    console.error('Driver statement failed:', error);
+    serverError(res, error, req);
   }
 });
 

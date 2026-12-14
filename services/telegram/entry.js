@@ -16,7 +16,7 @@
 const crypto = require('crypto');
 const api = require('./api');
 const ef = require('./entryFormat');
-const { escapeHtml, dayWordFull } = require('./format');
+const { escapeHtml, dayWordFull, monthYear } = require('./format');
 const { safeSend, safeEdit } = require('./send');
 const TelegramLink = require('../../models/TelegramLink');
 const Trip = require('../../models/Trip');
@@ -25,6 +25,8 @@ const Vehicle = require('../../models/Vehicle');
 const Contract = require('../../models/Contract');
 const Driver = require('../../models/Driver');
 const { contractBillPdf } = require('../contractBillPdf');
+const { savariBillPdf } = require('../savariBill');
+const { driverStatementPdf } = require('../driverStatement');
 const math = require('../tripMath');
 const { businessNow, startOfBusinessToday } = require('../../utils/clock');
 const { sameName } = require('../../utils/names');
@@ -159,8 +161,7 @@ async function ask(link, chatId) {
       return showPrompt(link, chatId, ef.dateTextPrompt(nonce));
     case 'startKm':
       return showPrompt(link, chatId, ef.startKmPrompt(nonce, {
-        lastKm: await lastEndKm(userId, data.vehicleId),
-        optional: data.type === 'contract'
+        lastKm: await lastEndKm(userId, data.vehicleId)
       }));
     case 'endKm':
       return showPrompt(link, chatId, ef.endKmPrompt(nonce, data.startKm));
@@ -591,13 +592,10 @@ async function handleFlowButton(link, query, { nonce, action, arg }) {
       await record('📏 തുടങ്ങിയ കി.മീ', ef.km(value));
       return goTo(link, chatId, 'endKm');
     }
-    case 'startKm:skip': {
-      if (data.type !== 'contract') return ef.STALE;
-      data.startKm = null;
-      data.endKm = null;
-      await record('📏 കി.മീ', 'ഇല്ല');
-      return goTo(link, chatId, 'summary');
-    }
+    // "Continue without km" on a contract trip's prompt, from before every
+    // trip needed its readings (the contract bill's trip sheet lists them).
+    case 'startKm:skip':
+      return ef.STALE;
     case 'clientPhone:skip':
       data.clientMobile = null;
       await record('📞 ഫോൺ', 'ഇല്ല');
@@ -678,6 +676,12 @@ async function saveTrip(link, chatId, messageId, nonce) {
   const flow = await claim(link, nonce);
   if (!flow) return ef.STALE;
   const data = flow.data;
+  // An entry begun when contract trips could skip the km: ask for them now.
+  if (typeof data.startKm !== 'number' || typeof data.endKm !== 'number') {
+    link.flow = flow;
+    await goTo(link, chatId, 'startKm');
+    return 'കി.മീ ചേർക്കണം';
+  }
   try {
     const view = await tripView(link, data);
     if (!view.vehicle || !view.driver || (data.type === 'contract' && !view.contract)) {
@@ -701,7 +705,7 @@ async function saveTrip(link, chatId, messageId, nonce) {
     });
     link.flow = null;
     await safeEdit(chatId, messageId, ef.tripSavedText(trip), {
-      reply_markup: ef.undoKeyboard('t', trip._id)
+      reply_markup: ef.undoKeyboard('t', trip._id, { savari: trip.tripType === 'savari' })
     });
     return 'ചേർത്തു 👍';
   } catch (error) {
@@ -1144,6 +1148,42 @@ async function driver(link, query, { driverId, action }) {
   return null;
 }
 
+// ------------------------------------------------- savari bill, statement
+
+/** One savari trip's bill as a PDF, in the language tapped. */
+async function savariBill(link, query, { tripId, lang }) {
+  const made = await savariBillPdf({ userId: link.userId, tripId, lang });
+  if (!made) return ef.GONE_TRIP;
+  const day = new Date(made.trip.tripDate);
+  const stamp = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+  const ascii = String(made.trip.clientName || '').replace(/[^A-Za-z0-9 _-]/g, '').trim().slice(0, 40);
+  try {
+    await api.sendDocument(query.message.chat.id, made.buffer, `bill-${ascii || 'savari'}-${stamp}.pdf`,
+      `${made.trip.clientName} · ബിൽ`);
+  } catch (error) {
+    console.error('Telegram savari bill send failed:', error.message);
+    return 'ബിൽ അയക്കാനായില്ല. ഒന്നുകൂടി ശ്രമിക്കാമോ?';
+  }
+  return 'ബിൽ താഴെ 👇';
+}
+
+/** A driver's month as a PDF statement, to forward to the driver. */
+async function driverPdf(link, query, { driverId, year, month }) {
+  const made = await driverStatementPdf({ userId: link.userId, driverId, year, month, lang: 'ml' });
+  if (!made) return 'ഈ ഡ്രൈവറെ ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
+  if (made.totals.tripCount === 0) return 'ആ മാസം ട്രിപ്പുകൾ ഇല്ല';
+  const ascii = String(made.driver.name).replace(/[^A-Za-z0-9 _-]/g, '').trim().slice(0, 40);
+  const caption = `${made.driver.name} · ${monthYear(year, month)} ശമ്പള കണക്ക്`;
+  try {
+    await api.sendDocument(query.message.chat.id, made.buffer,
+      `salary-${ascii || 'driver'}-${year}-${String(month).padStart(2, '0')}.pdf`, caption);
+  } catch (error) {
+    console.error('Telegram statement send failed:', error.message);
+    return 'PDF അയക്കാനായില്ല. ഒന്നുകൂടി ശ്രമിക്കാമോ?';
+  }
+  return 'PDF താഴെ 👇';
+}
+
 // ---------------------------------------------------------------- dispatch
 
 /**
@@ -1162,6 +1202,8 @@ async function handleButton(link, query, parsed) {
     case 'deleteNo': return declineDelete(query);
     case 'bill': return bill(link, query, parsed);
     case 'driver': return driver(link, query, parsed);
+    case 'savariBill': return savariBill(link, query, parsed);
+    case 'driverPdf': return driverPdf(link, query, parsed);
     case 'expenses': return showExpenseMonth(link, query, parsed);
     default: return null;
   }
