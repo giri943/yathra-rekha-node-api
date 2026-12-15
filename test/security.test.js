@@ -136,7 +136,8 @@ test('HTTP: OWASP checks and normal app flows', { skip }, async (t) => {
     driverSalary: 300, driverSalaryPaid: false, isDriverSalaryManual: false,
     tripRate: 900, ownerTakeHome: 600, tripDate: '2026-11-20T00:00:00.000',
     userId: 'whatever-the-app-has', createdAt: new Date().toISOString(),
-    discountPercent: null, fareBeforeDiscount: null, startKm: 100, endKm: 140, ...extra
+    discountPercent: null, fareBeforeDiscount: null, startKm: 100, endKm: 140,
+    fromPlace: 'Aluva', toPlace: 'Kaloor', ...extra
   });
   const tA = await call('POST', '/api/trips', { token: A, body: tripBody(vehicleA) });
   assert.equal(tA.status, 201, tA.text);

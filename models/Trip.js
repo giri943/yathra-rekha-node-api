@@ -128,6 +128,17 @@ const tripSchema = new mongoose.Schema({
     type: Date,
     required: true
   },
+  // Where the trip started and where it went, for the trip sheet. Required
+  // for new trips by the routes, not here, so trips saved before these
+  // existed can still be marked paid.
+  fromPlace: {
+    type: String,
+    trim: true
+  },
+  toPlace: {
+    type: String,
+    trim: true
+  },
   notes: {
     type: String
   },
