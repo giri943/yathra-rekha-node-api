@@ -26,6 +26,8 @@ const LABELS = {
     startKm: 'തുടങ്ങിയ കി.മീ',
     endKm: 'തീർന്ന കി.മീ',
     driver: 'ഡ്രൈവർ',
+    from: 'എവിടെ നിന്ന്',
+    to: 'എവിടേക്ക്',
   },
   en: {
     title: 'BILL',
@@ -50,6 +52,8 @@ const LABELS = {
     startKm: 'Start km',
     endKm: 'End km',
     driver: 'Driver',
+    from: 'From',
+    to: 'To',
   },
 };
 
@@ -57,9 +61,9 @@ const hasReading = (value) => typeof value === 'number' && Number.isFinite(value
 
 /**
  * Lays out a contract bill on [doc] (a PDFKit document): the bill (dates and
- * amounts), then the month's trip sheet on its own page: driver, start and end
- * meter reading and distance of every trip, which customers ask for to check
- * the distances. Distance is on the sheet only, next to the readings that
+ * amounts), then the month's trip sheet on its own page, turned sideways to
+ * fit: driver, from and to, start and end meter reading and distance of every
+ * trip, which customers ask for to check the distances. Distance is on the sheet only, next to the readings that
  * prove it.
  *
  * Leaves out the owner's trip notes: this is the customer's copy, and those
@@ -67,7 +71,8 @@ const hasReading = (value) => typeof value === 'number' && Number.isFinite(value
  *
  * @param {object} data
  *   contract  {contractName, rate, contactPhone, vehicleId?: {vehicleNumber, model}}
- *   trips     [{tripDate, startKm, endKm, distance, tripRate, driverName, vehicleId?: {vehicleNumber}}], oldest first
+ *   trips     [{tripDate, startKm, endKm, distance, tripRate, driverName,
+ *              fromPlace, toPlace, vehicleId?: {vehicleNumber}}], oldest first
  *   owner     {name, phone} — who the bill is from
  *   lang      'ml' | 'en'
  *   startDate, endDate  optional billing period
@@ -126,18 +131,21 @@ function buildContractBill(doc, { contract, trips, owner, lang = 'en', startDate
   // --------------------------------------------------------- trip sheet
   // Only with trips: an empty sheet says nothing the bill didn't.
   if (trips.length) {
-    doc.y = kit.newPage();
+    doc.y = kit.newPage('landscape');
     y = kit.header(L.tripSheet, owner, L.phone);
     y = kit.pairs([billedTo], [period, vehicleItem], y) + 24;
     y = kit.table(
       [
-        // Sized so a registration number and a date stay on one line.
+        // Sized so a registration number and a date stay on one line; long
+        // place names wrap within their column.
         { key: 'no', title: L.no, width: 34 },
         { key: 'date', title: L.date, width: 76 },
-        { key: 'vehicle', title: L.vehicle, width: 104 },
-        { key: 'driver', title: L.driver, width: 86 },
-        { key: 'start', title: L.startKm, width: 64, align: 'right' },
-        { key: 'end', title: L.endKm, width: 64, align: 'right' },
+        { key: 'vehicle', title: L.vehicle, width: 100 },
+        { key: 'driver', title: L.driver, width: 96 },
+        { key: 'from', title: L.from, width: 118 },
+        { key: 'to', title: L.to, width: 118 },
+        { key: 'start', title: L.startKm, width: 66, align: 'right' },
+        { key: 'end', title: L.endKm, width: 66, align: 'right' },
         { key: 'distance', title: L.distance, width: null, align: 'right' },
       ],
       trips.map((trip, index) => ({
@@ -145,6 +153,8 @@ function buildContractBill(doc, { contract, trips, owner, lang = 'en', startDate
         date: formatDate(trip.tripDate),
         vehicle: vehicleOf(trip),
         driver: trip.driverName || '—',
+        from: trip.fromPlace || '—',
+        to: trip.toPlace || '—',
         start: hasReading(trip.startKm) ? kit.number(trip.startKm) : '—',
         end: hasReading(trip.endKm) ? kit.number(trip.endKm) : '—',
         distance: trip.distance ? km(trip.distance) : '—',

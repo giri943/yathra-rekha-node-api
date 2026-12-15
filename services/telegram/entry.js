@@ -29,6 +29,7 @@ const { savariBillPdf } = require('../savariBill');
 const { driverStatementPdf } = require('../driverStatement');
 const { pdfFilename, fileDate, monthName: pdfMonth } = require('../pdf/kit');
 const { lastEndKm } = require('../lastKm');
+const { cleanPlace, lastPlaces, PLACE_MAX, PLACE_TOO_LONG } = require('../tripPlaces');
 const math = require('../tripMath');
 const { businessNow, startOfBusinessToday } = require('../../utils/clock');
 const { sameName } = require('../../utils/names');
@@ -159,6 +160,12 @@ async function ask(link, chatId) {
       }));
     case 'endKm':
       return showPrompt(link, chatId, ef.endKmPrompt(nonce, data.startKm));
+    case 'fromPlace':
+      return showPrompt(link, chatId, ef.fromPlacePrompt(nonce, {
+        last: await lastRoute(userId, data)
+      }));
+    case 'toPlace':
+      return showPrompt(link, chatId, ef.toPlacePrompt(nonce, data.fromPlace));
     case 'clientName':
       return showPrompt(link, chatId, ef.clientNamePrompt(nonce));
     case 'clientPhone':
@@ -278,6 +285,24 @@ async function goTo(link, chatId, step) {
 const afterDate = (link, chatId) =>
   goTo(link, chatId, link.flow.kind === 'trip' ? 'startKm' : 'summary');
 
+/**
+ * The contract's last route up to the trip's date, offered as one tap; null
+ * for savari trips, which go somewhere new each time.
+ */
+async function lastRoute(userId, data) {
+  if (data.type !== 'contract' || !data.contractId) return null;
+  const day = dayFrom(data.date);
+  const before = day ? new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1) : null;
+  return lastPlaces(userId, data.contractId, before);
+}
+
+/**
+ * After from and to: a savari trip asks who travelled; a contract trip (its
+ * client is the contract) and a route changed from the summary go back to it.
+ */
+const afterRoute = (link, chatId) =>
+  goTo(link, chatId, link.flow.data.clientName ? 'summary' : 'clientName');
+
 /** After the client (savari): the fare from the km, or asked for. */
 async function afterClient(link, chatId) {
   const data = link.flow.data;
@@ -302,6 +327,8 @@ const STEP_LABELS = {
   dateText: '📅 തീയതി',
   startKm: '📏 തുടങ്ങിയ കി.മീ',
   endKm: '🏁 തീർന്ന കി.മീ',
+  fromPlace: '🚩 എവിടെ നിന്ന്',
+  toPlace: '📍 എവിടേക്ക്',
   clientName: '👤 യാത്രക്കാരൻ',
   clientPhone: '📞 ഫോൺ',
   fare: '💵 നിരക്ക്',
@@ -382,7 +409,17 @@ async function handleText(link, chatId, rawText) {
       }
       data.endKm = parsed.value;
       await record(ef.km(parsed.value));
-      return goTo(link, chatId, data.type === 'savari' ? 'clientName' : 'summary');
+      // Km asked again at Save (an old entry) keep the places already given.
+      return data.fromPlace && data.toPlace ? afterRoute(link, chatId) : goTo(link, chatId, 'fromPlace');
+    }
+    case 'fromPlace':
+    case 'toPlace': {
+      const place = cleanPlace(text);
+      if (!place) return again('സ്ഥലത്തിന്റെ പേര് അയക്കൂ.');
+      if (place.length > PLACE_MAX) return again(PLACE_TOO_LONG);
+      data[flow.step] = place;
+      await record(place);
+      return flow.step === 'fromPlace' ? goTo(link, chatId, 'toPlace') : afterRoute(link, chatId);
     }
     case 'clientName': {
       const name = text.replace(/\s+/g, ' ').slice(0, 80);
@@ -590,6 +627,14 @@ async function handleFlowButton(link, query, { nonce, action, arg }) {
     // trip needed its readings (the contract bill's trip sheet lists them).
     case 'startKm:skip':
       return ef.STALE;
+    case 'fromPlace:same': {
+      const last = await lastRoute(link.userId, data);
+      if (!last) return ef.STALE;
+      data.fromPlace = last.fromPlace;
+      data.toPlace = last.toPlace;
+      await record('📍 സ്ഥലം', ef.routeText(last.fromPlace, last.toPlace));
+      return afterRoute(link, chatId);
+    }
     case 'clientPhone:skip':
       data.clientMobile = null;
       await record('📞 ഫോൺ', 'ഇല്ല');
@@ -630,9 +675,11 @@ async function handleFlowButton(link, query, { nonce, action, arg }) {
       return data.salaryPaid ? 'ശമ്പളം കൊടുത്തു എന്ന് ചേർക്കും' : 'ശമ്പളം കൊടുത്തിട്ടില്ല എന്ന് ചേർക്കും';
     }
     case 'summary:ed': {
-      const next = { fare: 'fare', dis: 'discount', sal: 'salary', note: 'note', odo: 'odometer' }[arg];
+      const next = {
+        fare: 'fare', dis: 'discount', sal: 'salary', note: 'note', odo: 'odometer', route: 'fromPlace'
+      }[arg];
       if (!next || (next === 'discount' && data.type !== 'savari')) return ef.STALE;
-      if ((next === 'fare' || next === 'discount' || next === 'salary') && flow.kind !== 'trip') return ef.STALE;
+      if (['fare', 'discount', 'salary', 'fromPlace'].includes(next) && flow.kind !== 'trip') return ef.STALE;
       if (next === 'odometer' && (flow.kind !== 'expense' || Array.isArray(data.shared))) return ef.STALE;
       await closePrompt(chatId, flow, await summaryText(link));
       if (next === 'fare') data.fareKnown = true;
@@ -676,6 +723,12 @@ async function saveTrip(link, chatId, messageId, nonce) {
     await goTo(link, chatId, 'startKm');
     return 'കി.മീ ചേർക്കണം';
   }
+  // An entry begun before trips needed from and to.
+  if (!data.fromPlace || !data.toPlace) {
+    link.flow = flow;
+    await goTo(link, chatId, 'fromPlace');
+    return 'എവിടെ നിന്ന്, എവിടേക്ക് എന്ന് ചേർക്കണം';
+  }
   try {
     const view = await tripView(link, data);
     if (!view.vehicle || !view.driver || (data.type === 'contract' && !view.contract)) {
@@ -692,6 +745,8 @@ async function saveTrip(link, chatId, messageId, nonce) {
       driverSalaryPaid: Boolean(data.salaryPaid),
       ...view.money.fields,
       tripDate: dayFrom(data.date),
+      fromPlace: data.fromPlace,
+      toPlace: data.toPlace,
       notes: data.notes || null,
       userId: link.userId,
       // The app's convention: when it was entered, as Kerala's wall clock.

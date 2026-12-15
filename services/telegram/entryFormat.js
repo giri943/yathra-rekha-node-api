@@ -228,6 +228,24 @@ function startKmPrompt(nonce, { lastKm }) {
 const endKmPrompt = (nonce, startKm) =>
   prompt(nonce, `🏁 തീരുമ്പോൾ മീറ്ററിൽ എത്ര <b>കി.മീ</b>? (തുടങ്ങിയത് ${km(startKm)})`);
 
+/** A place name short enough for a button. */
+const shortPlace = (place) => (place.length > 22 ? `${place.slice(0, 21)}…` : place);
+const routeText = (from, to) => `${from} – ${to}`;
+
+/** [last]: the contract's last route ({fromPlace, toPlace}), offered as one tap. */
+function fromPlacePrompt(nonce, { last = null } = {}) {
+  const lines = ['🚩 ട്രിപ്പ് <b>എവിടെ നിന്ന്</b> തുടങ്ങി? സ്ഥലപ്പേര് അയക്കൂ (മലയാളത്തിലോ ഇംഗ്ലീഷിലോ).'];
+  const buttons = [];
+  if (last) {
+    lines.push(`കഴിഞ്ഞ തവണ <b>${escapeHtml(routeText(last.fromPlace, last.toPlace))}</b> ആയിരുന്നു. അതുതന്നെ ആണെങ്കിൽ താഴെ അമർത്തിയാൽ മതി.`);
+    buttons.push([button(`✅ ${routeText(shortPlace(last.fromPlace), shortPlace(last.toPlace))}`, flowData(nonce, 'same'))]);
+  }
+  return prompt(nonce, lines.join('\n'), buttons);
+}
+
+const toPlacePrompt = (nonce, fromPlace) =>
+  prompt(nonce, `📍 <b>എവിടേക്ക്</b> ആയിരുന്നു? (തുടങ്ങിയത് ${escapeHtml(fromPlace)})`);
+
 const clientNamePrompt = (nonce) => prompt(nonce, '👤 യാത്രക്കാരന്റെ <b>പേര്</b> അയക്കൂ:');
 const clientPhonePrompt = (nonce) => prompt(nonce,
   '📞 യാത്രക്കാരന്റെ <b>ഫോൺ നമ്പർ</b>? (നിർബന്ധമില്ല)',
@@ -314,6 +332,7 @@ function tripSummary(nonce, draft, view, today) {
       `🚗 ${escapeHtml(view.vehicleNumber)}`,
       `👤 ${escapeHtml(draft.clientName)}${draft.clientMobile ? ` · ${phoneText(draft.clientMobile)}` : ''}`,
       `🧑‍✈️ ${escapeHtml(view.driverName)}`,
+      draft.fromPlace ? `📍 ${escapeHtml(routeText(draft.fromPlace, draft.toPlace || '?'))}` : null,
       m.distance != null ? `📏 ${km(draft.startKm)} → ${km(draft.endKm)} (<b>${km(m.distance)} കി.മീ</b>)` : null
     ]),
     quote(money1),
@@ -334,7 +353,11 @@ function tripSummary(nonce, draft, view, today) {
         button('✏️ ഡ്രൈവർ ശമ്പളം', flowData(nonce, 'ed', 'sal')),
         button(draft.salaryPaid ? '☑️ ശമ്പളം കൊടുത്തു' : '⬜ ശമ്പളം കൊടുത്തു', flowData(nonce, 'paid'))
       ],
-      [button('📝 കുറിപ്പ്', flowData(nonce, 'ed', 'note')), ...cancelRow(nonce)]
+      [
+        button('📍 സ്ഥലം', flowData(nonce, 'ed', 'route')),
+        button('📝 കുറിപ്പ്', flowData(nonce, 'ed', 'note'))
+      ],
+      cancelRow(nonce)
     ]
   };
   return { text: lines.join('\n'), keyboard };
@@ -561,6 +584,9 @@ function tripDetails(trip, { driverPhone = null } = {}) {
       `🚗 ${escapeHtml(trip.vehicleId?.vehicleNumber || 'വാഹനം കാണുന്നില്ല')}`,
       `👤 ${escapeHtml(trip.clientName)}${trip.clientMobile ? ` · ${phoneText(trip.clientMobile)}` : ''}`,
       `🧑‍✈️ ${escapeHtml(trip.driverName)}${driverPhone ? ` · ${phoneText(driverPhone)}` : ''}`,
+      trip.fromPlace || trip.toPlace
+        ? `📍 ${escapeHtml(routeText(trip.fromPlace || '?', trip.toPlace || '?'))}`
+        : null,
       trip.distance
         ? (trip.startKm != null && trip.endKm != null
           ? `📏 ${km(trip.startKm)} → ${km(trip.endKm)} (${km(trip.distance)} കി.മീ)`
@@ -909,6 +935,9 @@ module.exports = {
   dateTextPrompt,
   startKmPrompt,
   endKmPrompt,
+  fromPlacePrompt,
+  toPlacePrompt,
+  routeText,
   clientNamePrompt,
   clientPhonePrompt,
   farePrompt,

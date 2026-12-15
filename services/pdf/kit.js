@@ -120,14 +120,24 @@ function pdfKit(doc, { lang = 'en', kmLabel = 'km' } = {}) {
   const number = (value) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 1 }).format(value || 0);
   const km = (value) => `${number(value)} ${kmLabel}`;
 
+  // Follow the current page, which may be turned sideways (the trip sheet).
   const left = doc.page.margins.left;
-  const right = doc.page.width - doc.page.margins.right;
-  const width = right - left;
-  const bottom = doc.page.height - doc.page.margins.bottom;
+  let right;
+  let width;
+  let bottom;
+  const measure = () => {
+    right = doc.page.width - doc.page.margins.right;
+    width = right - left;
+    bottom = doc.page.height - doc.page.margins.bottom;
+  };
+  measure();
 
-  const newPage = () => {
-    doc.addPage();
+  /** A new page, the same way round as this one unless [layout] is given. */
+  const newPage = (layout = doc.page.layout) => {
+    // Given options, PDFKit forgets the document's own size and margins.
+    doc.addPage({ size: doc.page.size, margins: doc.page.margins, layout });
     doc.font(font);
+    measure();
     return doc.page.margins.top;
   };
   /** [y], or the top of a new page when [needed] points don't fit below it. */
@@ -272,7 +282,10 @@ function pdfKit(doc, { lang = 'en', kmLabel = 'km' } = {}) {
   };
 
   return {
-    font, money, number, km, left, right, width, bottom,
+    font, money, number, km, left,
+    get right() { return right; },
+    get width() { return width; },
+    get bottom() { return bottom; },
     newPage, ensure, rule, header, label, value, note, pairs, table, totals, footer
   };
 }
