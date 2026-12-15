@@ -10,6 +10,7 @@ const { startOfBusinessToday } = require('../utils/clock');
 const { sameName } = require('../utils/names');
 const mongoose = require('mongoose');
 const { lastReading } = require('../services/lastKm');
+const { placeProblem, tidyPlaces, lastPlaces } = require('../services/tripPlaces');
 const {
   pageAndLimit, withoutProtected, foreignReference, serverError
 } = require('../utils/requestGuards');
@@ -71,16 +72,39 @@ router.get('/last-km', auth, async (req, res) => {
     if (!mongoose.isValidObjectId(vehicleId)) {
       return res.status(400).json({ message: 'വാഹനം തിരഞ്ഞെടുക്കുക.' });
     }
-    let before = null;
-    if (date) {
-      const day = new Date(date);
-      if (Number.isNaN(day.getTime())) return res.status(400).json({ message: 'തീയതി ശരിയല്ല.' });
-      before = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
-    }
+    const before = dayAfter(date);
+    if (before === 'invalid') return res.status(400).json({ message: 'തീയതി ശരിയല്ല.' });
     const last = await lastReading(req.user.id, vehicleId, before);
     res.json(last || { endKm: null, tripDate: null });
   } catch (error) {
     serverError(res, error, 'last km');
+  }
+});
+
+/** The day after [date] (as the app sends dates), or null / 'invalid'. */
+function dayAfter(date) {
+  if (!date) return null;
+  const day = new Date(date);
+  if (Number.isNaN(day.getTime())) return 'invalid';
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+}
+
+/**
+ * From and to of the contract's last trip, for the trip form to start the
+ * next one with. ?date= limits it to trips up to that day, as for last-km.
+ */
+router.get('/last-places', auth, async (req, res) => {
+  try {
+    const { contractId, date } = req.query;
+    if (!mongoose.isValidObjectId(contractId)) {
+      return res.status(400).json({ message: 'കരാർ തിരഞ്ഞെടുക്കുക.' });
+    }
+    const before = dayAfter(date);
+    if (before === 'invalid') return res.status(400).json({ message: 'തീയതി ശരിയല്ല.' });
+    const last = await lastPlaces(req.user.id, contractId, before);
+    res.json(last || { fromPlace: null, toPlace: null, tripDate: null });
+  } catch (error) {
+    serverError(res, error, 'last places');
   }
 });
 
@@ -133,6 +157,8 @@ router.get('/', auth, async (req, res) => {
         { clientMobile: rx },
         { driverName: rx },
         { notes: rx },
+        { fromPlace: rx },
+        { toPlace: rx },
         { vehicleId: { $in: vehicleIds } },
         { contractId: { $in: contractIds } },
       ];
@@ -202,6 +228,10 @@ router.post('/', auth, async (req, res) => {
 
     const kmError = kmProblem(tripData);
     if (kmError) return res.status(400).json({ message: kmError });
+
+    tidyPlaces(tripData);
+    const placeError = placeProblem(tripData);
+    if (placeError) return res.status(400).json({ message: placeError });
 
     // Auto-calculate distance for all trips with km data
     if (isReading(tripData.startKm) && isReading(tripData.endKm)) {
@@ -291,17 +321,21 @@ router.put('/:id', auth, async (req, res) => {
     // request reassign a trip to another account by sending a userId.
     const tripData = withoutProtected(req.body);
 
-    // The readings are checked when an edit touches them (the trip form
-    // always sends them). Other changes leave an older trip saved without
-    // readings alone, so it can still be marked paid.
-    if (['startKm', 'endKm', 'tripType'].some((key) => key in tripData)) {
+    // The readings and places are checked when an edit touches them (the
+    // trip form always sends them). Other changes leave an older trip saved
+    // without them alone, so it can still be marked paid.
+    tidyPlaces(tripData);
+    const checksKm = ['startKm', 'endKm', 'tripType'].some((key) => key in tripData);
+    const checksPlaces = ['fromPlace', 'toPlace', 'tripType'].some((key) => key in tripData);
+    if (checksKm || checksPlaces) {
       const stored = await Trip.findOne({ _id: req.params.id, userId: req.user.id })
-        .select('tripType startKm endKm').lean();
+        .select('tripType startKm endKm fromPlace toPlace').lean();
       if (!stored) {
         return res.status(404).json({ message: 'Trip not found' });
       }
-      const kmError = kmProblem({ ...stored, ...tripData });
-      if (kmError) return res.status(400).json({ message: kmError });
+      const merged = { ...stored, ...tripData };
+      const problem = (checksKm && kmProblem(merged)) || (checksPlaces && placeProblem(merged));
+      if (problem) return res.status(400).json({ message: problem });
     }
 
     const foreign = await foreignReference(req.user.id, [

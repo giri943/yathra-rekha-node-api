@@ -14,10 +14,14 @@ const { buildSavariBill, fareLines } = require('../services/savariBill');
 const { buildDriverStatement, statementTotals } = require('../services/driverStatement');
 const { pdfFilename, periodName, contentDisposition } = require('../services/pdf/kit');
 
-/** Lays out a PDF with [draw] and returns every text written, page by page. */
+/**
+ * Lays out a PDF with [draw] and returns every text written, page by page,
+ * and whether each page is turned sideways.
+ */
 function record(draw) {
   const doc = new PDFDocument({ margin: 50, size: 'A4' });
   const pages = [[]];
+  const landscape = [false];
   const text = doc.text.bind(doc);
   doc.text = (value, ...rest) => {
     pages[pages.length - 1].push(String(value));
@@ -26,11 +30,16 @@ function record(draw) {
   const addPage = doc.addPage.bind(doc);
   doc.addPage = (...args) => {
     pages.push([]);
-    return addPage(...args);
+    const added = addPage(...args);
+    landscape.push(doc.page.width > doc.page.height);
+    // Still A4 (595 × 842 pt) either way round, with the same margins.
+    assert.deepEqual([doc.page.width, doc.page.height].map(Math.round).sort(), [595, 842]);
+    assert.equal(doc.page.margins.left, 50);
+    return added;
   };
   const result = draw(doc);
   doc.end();
-  return { pages, all: pages.flat(), result };
+  return { pages, landscape, all: pages.flat(), result };
 }
 
 const owner = { name: 'Gopalan Travels', phone: '9447012345' };
@@ -44,19 +53,22 @@ const contract = {
   vehicleId: { vehicleNumber: 'KL-07-AB-1234', model: 'Etios' }
 };
 const contractTrips = [
-  { tripDate: new Date(2026, 10, 3), startKm: 12000, endKm: 12026, distance: 26, tripRate: 1000, driverName: 'Raju' },
-  { tripDate: new Date(2026, 10, 4), startKm: 12026, endKm: 12046, distance: 20, tripRate: 1000 },
+  { tripDate: new Date(2026, 10, 3), startKm: 12000, endKm: 12026, distance: 26, tripRate: 1000, driverName: 'Raju',
+    fromPlace: 'ആലുവ', toPlace: 'കളമശ്ശേരി' },
+  { tripDate: new Date(2026, 10, 4), startKm: 12026, endKm: 12046, distance: 20, tripRate: 1000,
+    fromPlace: 'Aluva', toPlace: 'Edappally' },
   // Saved before km were needed: no readings.
   { tripDate: new Date(2026, 10, 5), distance: null, tripRate: 1000 }
 ];
 
 test('contract bill: the bill, then the trip sheet on its own page', () => {
-  const { pages, result } = record((doc) => buildContractBill(doc, {
+  const { pages, landscape, result } = record((doc) => buildContractBill(doc, {
     contract, trips: contractTrips, owner, lang: 'en',
     startDate: new Date(2026, 10, 1), endDate: new Date(2026, 10, 30)
   }));
   assert.deepEqual(result, { totalAmount: 3000, totalDistance: 46, tripCount: 3 });
   assert.equal(pages.length, 2);
+  assert.deepEqual(landscape, [false, true], 'the bill upright, the wider trip sheet sideways');
 
   const [bill, sheet] = pages;
   assert.ok(bill.includes('BILL'));
@@ -68,8 +80,12 @@ test('contract bill: the bill, then the trip sheet on its own page', () => {
   assert.equal(sheet[0], 'TRIP SHEET');
   assert.ok(sheet.includes('ABC School'));
   assert.ok(sheet.includes('01/11/2026 – 30/11/2026'), 'the month it is for');
-  for (const heading of ['Driver', 'Start km', 'End km', 'Distance']) assert.ok(sheet.includes(heading));
+  for (const heading of ['Driver', 'From', 'To', 'Start km', 'End km', 'Distance']) assert.ok(sheet.includes(heading));
   assert.ok(sheet.includes('Raju'), 'the driver of each trip');
+  for (const place of ['ആലുവ', 'കളമശ്ശേരി', 'Aluva', 'Edappally']) {
+    assert.ok(sheet.includes(place), `from/to "${place}" as typed, in either language`);
+  }
+  assert.ok(!bill.includes('From') && !bill.includes('ആലുവ'), 'places on the trip sheet only');
   assert.ok(sheet.includes('12,000') && sheet.includes('12,026') && sheet.includes('12,046'));
   assert.ok(sheet.filter((t) => t === '—').length >= 4, 'no driver and no readings show a dash');
   assert.ok(sheet.includes('46 km'), 'total distance');
@@ -81,6 +97,8 @@ test('contract bill: Malayalam trip sheet; no sheet when there were no trips', (
   assert.equal(ml.pages[1][0], 'ട്രിപ്പ് ഷീറ്റ്');
   assert.ok(ml.pages[1].includes('തുടങ്ങിയ കി.മീ'));
   assert.ok(ml.pages[1].includes('ഡ്രൈവർ'));
+  assert.ok(ml.pages[1].includes('എവിടെ നിന്ന്') && ml.pages[1].includes('എവിടേക്ക്'));
+  assert.ok(ml.pages[1].includes('Aluva'), 'an English place name on a Malayalam sheet');
 
   const empty = record((doc) => buildContractBill(doc, { contract, trips: [], owner, lang: 'en' }));
   assert.equal(empty.pages.length, 1);
@@ -91,12 +109,14 @@ test('contract bill: a long month continues the table on the next page', () => {
   const many = Array.from({ length: 45 }, (_, i) => ({
     tripDate: new Date(2026, 10, 1 + (i % 30)), startKm: 1000 + i * 30, endKm: 1020 + i * 30, distance: 20, tripRate: 500
   }));
-  const { pages, result } = record((doc) => buildContractBill(doc, { contract, trips: many, owner, lang: 'en' }));
+  const { pages, landscape, result } = record((doc) => buildContractBill(doc, { contract, trips: many, owner, lang: 'en' }));
   assert.equal(result.tripCount, 45);
   assert.ok(pages.length >= 4, 'bill and sheet each run over a page');
   const sheetStart = pages.findIndex((p) => p[0] === 'TRIP SHEET');
   assert.ok(sheetStart > 0);
   assert.ok(pages[sheetStart + 1].includes('Start km'), 'the header repeats on the next page');
+  assert.ok(landscape.slice(0, sheetStart).every((l) => !l), 'every bill page upright');
+  assert.ok(landscape.slice(sheetStart).every(Boolean), 'every trip sheet page sideways');
 });
 
 // ---------------------------------------------------------- file names
@@ -137,10 +157,12 @@ const savari = {
 };
 
 test('savari bill: meter readings, the fare worked out, the total', () => {
-  const { pages, all, result } = record((doc) => buildSavariBill(doc, { trip: savari, owner, lang: 'en' }));
+  const trip = { ...savari, fromPlace: 'Aluva', toPlace: 'നെടുമ്പാശ്ശേരി' };
+  const { pages, all, result } = record((doc) => buildSavariBill(doc, { trip, owner, lang: 'en' }));
   assert.equal(pages.length, 1);
   assert.equal(result.total, 440);
   for (const text of ['BILL', 'Kunjumon', 'Phone: 9895011111', '12/11/2026', 'KL-07-AB-1234, Etios',
+    'FROM', 'Aluva', 'TO', 'നെടുമ്പാശ്ശേരി',
     'Start km', '5,000', 'End km', '5,017', '17 km',
     'First 5 km', '₹200', 'Next 12 km × ₹20', '₹240', 'Total amount', '₹440']) {
     assert.ok(all.includes(text), `shows "${text}"`);
@@ -154,6 +176,7 @@ test('savari bill: a discount shows the full fare, the cut and what was paid', (
   for (const text of ['ബിൽ', 'കിഴിവ് (10%)', '- ₹44', '₹396', 'ആദ്യത്തെ 5 കി.മീ']) {
     assert.ok(all.includes(text), `shows "${text}"`);
   }
+  assert.ok(!all.includes('എവിടെ നിന്ന്'), 'a trip saved before from/to existed has no empty row');
 });
 
 test('savari bill: a fare typed by hand is one line, not a wrong breakdown', () => {
@@ -272,7 +295,8 @@ test('HTTP: km rules, savari bill and driver statement', { skip }, async (t) => 
   const tripBody = (extra = {}) => ({
     tripType: 'contract', contractId: contract.json._id, vehicleId, clientName: 'School run',
     driverId, driverName: 'Raju', driverSalary: 375, driverSalaryPaid: false, isDriverSalaryManual: false,
-    tripRate: 1500, ownerTakeHome: 1125, tripDate: '2026-11-20T00:00:00.000', startKm: 100, endKm: 140, ...extra
+    tripRate: 1500, ownerTakeHome: 1125, tripDate: '2026-11-20T00:00:00.000', startKm: 100, endKm: 140,
+    fromPlace: 'ആലുവ', toPlace: 'Kakkanad', ...extra
   });
 
   await t.test('a contract trip needs both meter readings, end after start', async () => {
@@ -301,6 +325,76 @@ test('HTTP: km rules, savari bill and driver statement', { skip }, async (t) => 
     assert.equal(filled.json.distance, 30);
     const other = await call('PUT', `/api/trips/${old._id}`, { token: B, body: { startKm: 1, endKm: 2 } });
     assert.equal(other.status, 404, 'another owner gets nothing');
+  });
+
+  await t.test('every new trip needs from and to, kept as typed in either language', async () => {
+    for (const places of [{ fromPlace: undefined }, { toPlace: '' }, { fromPlace: '   ' }]) {
+      const r = await call('POST', '/api/trips', { token: A, body: tripBody(places) });
+      assert.equal(r.status, 400, JSON.stringify(places));
+      assert.match(r.json.message, /എവിടെ നിന്ന്, എവിടേക്ക്/);
+    }
+    const savari = await call('POST', '/api/trips', { token: A, body: tripBody({
+      tripType: 'savari', contractId: null, toPlace: undefined
+    }) });
+    assert.equal(savari.status, 400, 'savari trips too');
+    const long = await call('POST', '/api/trips', { token: A, body: tripBody({ toPlace: 'x'.repeat(61) }) });
+    assert.equal(long.status, 400);
+    assert.match(long.json.message, /60 അക്ഷരത്തിൽ/);
+
+    // Chillu letters and conjuncts (zero-width joiners) must survive.
+    const ok = await call('POST', '/api/trips', { token: A, body: tripBody({
+      fromPlace: '  കളമശ്ശേരി   മെട്രോ ', toPlace: 'എറണാകുളം സൗത്ത്‌'
+    }) });
+    assert.equal(ok.status, 201, ok.text);
+    assert.equal(ok.json.fromPlace, 'കളമശ്ശേരി മെട്രോ', 'spaces tidied, letters untouched');
+    assert.equal(ok.json.toPlace, 'എറണാകുളം സൗത്ത്‌');
+
+    const found = await call('GET', `/api/trips?q=${encodeURIComponent('മെട്രോ')}`, { token: A });
+    assert.ok(found.json.trips.some((tr) => tr._id === ok.json._id), 'search finds a trip by place');
+  });
+
+  await t.test('an older trip without from/to can be marked paid, but a full edit must add them', async () => {
+    const userId = (await User.findOne({ email: 'a@test.local' }))._id.toString();
+    const old = await Trip.create({ ...tripBody({ fromPlace: undefined, toPlace: undefined }), userId });
+    const paid = await call('PUT', `/api/trips/${old._id}`, { token: A, body: { driverSalaryPaid: true } });
+    assert.equal(paid.status, 200);
+    const km = await call('PUT', `/api/trips/${old._id}`, { token: A, body: { startKm: 200, endKm: 230 } });
+    assert.equal(km.status, 200, 'changing only the readings leaves places alone');
+    const form = await call('PUT', `/api/trips/${old._id}`, { token: A, body: tripBody({ fromPlace: undefined, toPlace: undefined }) });
+    assert.equal(form.status, 400, 'the form saving the whole trip needs them');
+    const filled = await call('PUT', `/api/trips/${old._id}`, { token: A, body: { fromPlace: 'Aluva', toPlace: 'Angamaly' } });
+    assert.equal(filled.status, 200);
+    assert.equal(filled.json.toPlace, 'Angamaly');
+    const cleared = await call('PUT', `/api/trips/${old._id}`, { token: A, body: { toPlace: ' ' } });
+    assert.equal(cleared.status, 400);
+  });
+
+  await t.test('last places: the contract\'s last route, up to the trip date', async () => {
+    const c2 = await call('POST', '/api/contracts', { token: A, body: {
+      contractName: 'Infopark shuttle', rate: 900, vehicleId, averageDistance: 30, contractEndDate: '2027-06-30T00:00:00.000'
+    } });
+    assert.equal(c2.status, 201, c2.text);
+    const id = c2.json._id;
+    const lastPlaces = async (query, token = A) => call('GET', `/api/trips/last-places?${query}`, { token });
+
+    assert.deepEqual((await lastPlaces(`contractId=${id}`)).json, { fromPlace: null, toPlace: null, tripDate: null });
+    for (const [tripDate, fromPlace, toPlace] of [
+      ['2026-12-10T00:00:00.000', 'Aluva', 'Infopark'],
+      ['2026-12-12T00:00:00.000', 'ആലുവ', 'ഇൻഫോപാർക്ക്'],
+    ]) {
+      const r = await call('POST', '/api/trips', { token: A, body: tripBody({ contractId: id, tripDate, fromPlace, toPlace }) });
+      assert.equal(r.status, 201, r.text);
+    }
+    const latest = (await lastPlaces(`contractId=${id}`)).json;
+    assert.equal(latest.fromPlace, 'ആലുവ');
+    assert.equal(latest.toPlace, 'ഇൻഫോപാർക്ക്');
+    const earlier = (await lastPlaces(`contractId=${id}&date=2026-12-11T00:00:00.000`)).json;
+    assert.equal(earlier.toPlace, 'Infopark', 'a trip entered late for the 11th uses the 10th');
+
+    assert.deepEqual((await lastPlaces(`contractId=${id}`, B)).json.fromPlace, null, 'another owner sees nothing');
+    assert.equal((await lastPlaces('contractId=nope')).status, 400);
+    assert.equal((await lastPlaces(`contractId=${id}&date=nonsense`)).status, 400);
+    assert.equal((await call('GET', `/api/trips/last-places?contractId=${id}`)).status, 401);
   });
 
   await t.test('savari bill: own savari trip only', async () => {

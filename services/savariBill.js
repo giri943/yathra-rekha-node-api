@@ -16,6 +16,8 @@ const LABELS = {
     startKm: 'തുടങ്ങിയ കി.മീ',
     endKm: 'തീർന്ന കി.മീ',
     distance: 'ദൂരം',
+    from: 'എവിടെ നിന്ന്',
+    to: 'എവിടേക്ക്',
     baseFare: (km) => `ആദ്യത്തെ ${km} കി.മീ`,
     extraKm: (km, rate) => `ബാക്കി ${km} കി.മീ × ${rate}`,
     fare: 'യാത്രാക്കൂലി',
@@ -37,6 +39,8 @@ const LABELS = {
     startKm: 'Start km',
     endKm: 'End km',
     distance: 'Distance',
+    from: 'From',
+    to: 'To',
     baseFare: (km) => `First ${km} km`,
     extraKm: (km, rate) => `Next ${km} km × ${rate}`,
     fare: 'Fare',
@@ -79,7 +83,7 @@ function fareLines(trip, fullFare) {
  * Like the contract bill, the passenger's copy: no driver, no notes.
  *
  * @param {object} data
- *   trip   {clientName, clientMobile, tripDate, startKm, endKm, distance,
+ *   trip   {clientName, clientMobile, tripDate, fromPlace, toPlace, startKm, endKm, distance,
  *           tripRate, fareBeforeDiscount, discountPercent, fixedRateUsed,
  *           perKmRateUsed, additionalKm, vehicleId?: {vehicleNumber, model}}
  *   owner  {name, phone}
@@ -109,7 +113,16 @@ function buildSavariBill(doc, { trip, owner, lang = 'en' }) {
       vehicleText ? { label: L.vehicle, value: vehicleText } : null,
     ],
     y
-  ) + 24;
+  ) + 16;
+  // Trips saved before from and to existed have neither: leave the row out.
+  if (trip.fromPlace || trip.toPlace) {
+    y = kit.pairs(
+      [{ label: L.from, value: trip.fromPlace || '—' }],
+      [{ label: L.to, value: trip.toPlace || '—' }],
+      y
+    ) + 16;
+  }
+  y += 8;
 
   // The meter readings first: what the passenger checks the fare against.
   const charged = trip.tripRate || 0;

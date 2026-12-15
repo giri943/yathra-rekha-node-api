@@ -190,6 +190,11 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     assert.match(lastSent().text, /കഴിഞ്ഞ ട്രിപ്പ് തീർന്നത് <b>12,000<\/b>/);
     await tap('12,000');
     await say('12,012');
+    assert.match(lastSent().text, /എവിടെ നിന്ന്/);
+    assert.throws(() => findButton('കഴിഞ്ഞ തവണ'), /No button/, 'a savari trip has no route to repeat');
+    await say('  Aluva ');
+    assert.match(lastSent().text, /എവിടേക്ക്.*തുടങ്ങിയത് Aluva/);
+    await say('നെടുമ്പാശ്ശേരി എയർപോർട്ട്');
     await say('Fathima');
     await say('98470 12345');
 
@@ -199,6 +204,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     assert.match(summary, /ഡ്രൈവർ ശമ്പളം: <b>₹119<\/b> \(25%\)/);
     assert.match(summary, /👍 <b>ലാഭം ₹356<\/b>/);
     assert.match(summary, /\+91 98470 12345/);
+    assert.match(summary, /📍 Aluva – നെടുമ്പാശ്ശേരി എയർപോർട്ട്/);
 
     await tap('കിഴിവ്');
     await tap('10%');
@@ -219,6 +225,8 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     assert.equal(String(trip.driverId), String(girish._id));
     assert.equal(trip.driverName, 'Girish');
     assert.equal(trip.clientMobile, '98470 12345');
+    assert.equal(trip.fromPlace, 'Aluva');
+    assert.equal(trip.toPlace, 'നെടുമ്പാശ്ശേരി എയർപോർട്ട്');
     assert.equal(trip.tripRate, 427);
     assert.equal(trip.fareBeforeDiscount, 475);
     assert.equal(trip.discountPercent, 10);
@@ -264,7 +272,17 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     assert.throws(() => findButton('കി.മീ ഇല്ലാതെ'), /No button/, 'every trip needs its km: the bill\'s trip sheet lists them');
     await say('500');
     await say('526');
-    const summary = lastSent().text;
+    assert.ok(!lastSent().text.includes('കഴിഞ്ഞ തവണ'), 'the first trip of a contract has no route to repeat');
+    await say('ആലുവ');
+    await say('ABC School');
+    let summary = lastSent().text;
+    assert.match(summary, /📍 ആലുവ – ABC School/);
+    // Changed from the summary, then straight back to it.
+    await tap('📍 സ്ഥലം');
+    await say('Aluva');
+    await say('ABC School, Kakkanad');
+    summary = lastSent().text;
+    assert.match(summary, /📍 Aluva – ABC School, Kakkanad/);
     assert.match(summary, /ABC School/);
     assert.match(summary, /അധിക 6 കി\.മീ × ₹8 = ₹48 ചെലവ്/);
     assert.match(summary, /👍 <b>ലാഭം ₹702<\/b>/);
@@ -276,6 +294,8 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     assert.equal(String(trip.vehicleId), String(taxi._id));
     assert.equal(trip.clientName, 'ABC School');
     assert.equal(trip.clientMobile, '9447000000');
+    assert.equal(trip.fromPlace, 'Aluva');
+    assert.equal(trip.toPlace, 'ABC School, Kakkanad');
     assert.equal(trip.tripRate, 1000);
     assert.equal(trip.driverSalary, 250);
     assert.equal(trip.averageDistanceUsed, 20);
@@ -297,6 +317,10 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     await tap('ഇന്ന്');
     await say('600');
     await say('620');
+    // The contract's last route, one tap.
+    assert.match(lastSent().text, /കഴിഞ്ഞ തവണ <b>Aluva – ABC School, Kakkanad<\/b>/);
+    await tap('✅ Aluva – ABC School, Kakkanad');
+    assert.equal((await flowOf()).step, 'summary');
     // As an entry that skipped the km under the old rule would be.
     await TelegramLink.updateOne({ chatId: OWNER },
       { $set: { 'flow.data.startKm': null, 'flow.data.endKm': null } });
@@ -307,10 +331,36 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     assert.match(lastSent().text, /തുടങ്ങുമ്പോൾ മീറ്ററിൽ/);
     await say('600');
     await say('620');
+    assert.equal((await flowOf()).step, 'summary', 'the route given before is kept');
     await tap('സേവ് ചെയ്യുക');
     assert.equal(await Trip.countDocuments(), before + 1);
     const trip = await Trip.findOne({ tripType: 'contract', startKm: 600 }).lean();
     assert.equal(trip.distance, 20);
+    assert.equal(trip.toPlace, 'ABC School, Kakkanad');
+  });
+
+  await t.test('an entry begun before from/to were needed asks for them at Save', async () => {
+    await say('➕ ട്രിപ്പ്');
+    await tap('കരാർ');
+    await tap('ABC School');
+    await tap('Girish');
+    await tap('ഇന്ന്');
+    await say('700');
+    await say('720');
+    await tap('✅ Aluva');
+    await TelegramLink.updateOne({ chatId: OWNER },
+      { $unset: { 'flow.data.fromPlace': 1, 'flow.data.toPlace': 1 } });
+    const before = await Trip.countDocuments();
+    await tap('സേവ് ചെയ്യുക');
+    assert.equal(await Trip.countDocuments(), before, 'nothing saved without from and to');
+    assert.equal((await flowOf()).step, 'fromPlace');
+    await say('കാക്കനാട്');
+    await say('ആലുവ');
+    await tap('സേവ് ചെയ്യുക');
+    assert.equal(await Trip.countDocuments(), before + 1);
+    const trip = await Trip.findOne({ startKm: 700 }).lean();
+    assert.equal(trip.fromPlace, 'കാക്കനാട്');
+    assert.equal(trip.toPlace, 'ആലുവ');
   });
 
   await t.test('a vehicle without rates asks the fare; a new driver is added on the way', async () => {
@@ -331,6 +381,10 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     await say('90');
     assert.match(lastSent().text, /കൂടുതലാവണം/, 'end km must be past the start');
     await say('110');
+    await say('Kaloor');
+    await say('x'.repeat(61));
+    assert.match(lastSent().text, /60 അക്ഷരത്തിൽ കൂടരുത്/);
+    await say('Vyttila');
     await say('Kunjumon');
     await tap('നമ്പർ ഇല്ല');
     assert.match(lastSent().text, /സവാരി നിരക്ക് ആപ്പിൽ ചേർത്തിട്ടില്ല/);
@@ -708,7 +762,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     const flow = await flowOf();
     assert.equal(flow.data.startKm, 300);
     assert.equal(flow.data.endKm, 340);
-    assert.equal(flow.step, 'clientName');
+    assert.equal(flow.step, 'fromPlace');
     await say('വേണ്ട');
   });
 
