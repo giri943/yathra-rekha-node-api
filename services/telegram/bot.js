@@ -642,7 +642,7 @@ async function handleMessage(message) {
   const isButton = Object.values(fmt.BUTTONS).includes(text) || Boolean(oldButton) ||
     wantsMenu || text.startsWith('/');
   if (!isButton && renewWaiting(link)) return renewalReply(link, chatId, text);
-  if (!isButton && entry.flowAlive(link.flow)) return entry.handleText(link, chatId, text);
+  if (!isButton && entry.flowAlive(link.flow)) return entry.handleText(link, chatId, text, message.message_id);
   // A quick button while a renewal or an entry waits: he moved on, so drop it.
   await dropUnfinished(link);
 
@@ -660,7 +660,7 @@ async function handleMessage(message) {
     [B.month]: 'month', '/month': 'month',
     '/salary': 'salary', '/documents': 'documents'
   }[text];
-  if (item) return menuItem(link, chatId, item);
+  if (item) return menuItem(link, chatId, item, message.message_id);
   // "hi", or anything else: say hello and show what can be done.
   return entry.sendMenu(chatId, fmt.firstName(fmt.chatName(message.from || message.chat)), fmt.QUICK_KEYBOARD);
 }
@@ -672,13 +672,17 @@ async function dropUnfinished(link) {
   link.flow = null;
 }
 
-/** A menu item, from the menu's buttons or the buttons at the bottom. */
-function menuItem(link, chatId, item) {
+/**
+ * A menu item, from the menu's buttons or the buttons at the bottom.
+ * [messageId]: his message that asked for it, if typed (an entry tidies it
+ * away with its steps).
+ */
+function menuItem(link, chatId, item, messageId) {
   const chats = [link];
   switch (item) {
-    case 'trip': return entry.startTrip(link, chatId);
-    case 'expense': return entry.startExpense(link, chatId);
-    case 'search': return entry.startSearch(link, chatId);
+    case 'trip': return entry.startTrip(link, chatId, messageId);
+    case 'expense': return entry.startExpense(link, chatId, messageId);
+    case 'search': return entry.startSearch(link, chatId, messageId);
     case 'recent': return entry.sendRecent(link, chatId);
     case 'bill': return entry.sendBillContracts(link, chatId);
     case 'driver': return entry.sendDriverPicker(link, chatId);

@@ -55,4 +55,20 @@ async function safeEditMarkup(chatId, messageId, replyMarkup) {
   }
 }
 
-module.exports = { safeSend, sendToChats, safeEdit, safeEditMarkup };
+/**
+ * Deletes messages, a hundred at a time, except [keep]. For tidying an
+ * entry's steps away: a failure only leaves them in the chat.
+ */
+async function safeDelete(chatId, messageIds, { keep = [] } = {}) {
+  const kept = new Set(keep.filter(Boolean));
+  const ids = [...new Set((messageIds || []).filter((id) => Number.isInteger(id) && !kept.has(id)))];
+  for (let i = 0; i < ids.length; i += 100) {
+    try {
+      await api.deleteMessages(chatId, ids.slice(i, i + 100));
+    } catch (error) {
+      console.error('Telegram delete failed:', error.message);
+    }
+  }
+}
+
+module.exports = { safeSend, sendToChats, safeEdit, safeEditMarkup, safeDelete };

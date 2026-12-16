@@ -369,6 +369,48 @@ test('HTTP: km rules, savari bill and driver statement', { skip }, async (t) => 
     assert.equal(cleared.status, 400);
   });
 
+  await t.test('days: each day added up, as the dashboard adds a month', async () => {
+    const day = (d) => `2026-10-${d}T00:00:00.000`;
+    for (const extra of [
+      { tripDate: day('05'), tripRate: 1500, driverSalary: 375 },
+      { tripDate: day('05'), tripRate: 1500, driverSalary: 375 },
+      { tripDate: day('05'), tripType: 'savari', contractId: null, tripRate: 600, driverSalary: 150, fromPlace: 'Kaloor', toPlace: 'Edappally' },
+      { tripDate: day('07'), tripRate: 1500, driverSalary: 375 },
+    ]) {
+      const r = await call('POST', '/api/trips', { token: A, body: tripBody(extra) });
+      assert.equal(r.status, 201, r.text);
+    }
+    const fuel = await call('POST', '/api/expenses', { token: A, body: { category: 'fuel', amount: 1000, expenseDate: day('05'), vehicleId } });
+    assert.equal(fuel.status, 201, fuel.text);
+    // A day with an expense but no trip has no heading in the trips list.
+    await call('POST', '/api/expenses', { token: A, body: { category: 'fuel', amount: 50, expenseDate: day('06'), vehicleId } });
+
+    const days = (q, token = A) => call('GET', `/api/trips/days?startDate=${day('01')}&endDate=2026-10-31T00:00:00.000${q}`, { token });
+    const all = await days('');
+    assert.equal(all.status, 200, all.text);
+    assert.deepEqual(all.json.days.map((d) => d.date), ['2026-10-07', '2026-10-05'], 'newest first, trip days only');
+    const fifth = all.json.days[1];
+    assert.equal(fifth.tripCount, 3);
+    assert.equal(fifth.contractTripCount, 2);
+    assert.equal(fifth.savariTripCount, 1);
+    assert.equal(fifth.revenue, 3600);
+    assert.equal(fifth.driverSalary, 900);
+    assert.equal(fifth.otherExpense, 1000);
+    assert.equal(fifth.profit, 1700);
+    assert.equal(all.json.expensesIncluded, true);
+
+    const savari = await days('&tripType=savari');
+    assert.deepEqual(savari.json.days.map((d) => [d.date, d.tripCount, d.revenue, d.otherExpense, d.profit]),
+      [['2026-10-05', 1, 600, 0, 450]], 'a type leaves the expenses out');
+    assert.equal(savari.json.expensesIncluded, false);
+
+    assert.deepEqual((await days('', B)).json.days, [], 'another owner sees nothing');
+    assert.equal((await days('&tripType=lorry')).status, 400);
+    assert.equal((await call('GET', '/api/trips/days?startDate=nonsense&endDate=2026-10-31', { token: A })).status, 400);
+    assert.equal((await call('GET', '/api/trips/days?startDate=2026-01-01&endDate=2026-10-31', { token: A })).status, 400, 'too long a range');
+    assert.equal((await call('GET', `/api/trips/days?startDate=${day('01')}&endDate=${day('31')}`)).status, 401);
+  });
+
   await t.test('last places: the contract\'s last route, up to the trip date', async () => {
     const c2 = await call('POST', '/api/contracts', { token: A, body: {
       contractName: 'Infopark shuttle', rate: 900, vehicleId, averageDistance: 30, contractEndDate: '2027-06-30T00:00:00.000'
@@ -390,6 +432,8 @@ test('HTTP: km rules, savari bill and driver statement', { skip }, async (t) => 
     assert.equal(latest.toPlace, 'ഇൻഫോപാർക്ക്');
     const earlier = (await lastPlaces(`contractId=${id}&date=2026-12-11T00:00:00.000`)).json;
     assert.equal(earlier.toPlace, 'Infopark', 'a trip entered late for the 11th uses the 10th');
+    const before = (await lastPlaces(`contractId=${id}&date=2026-12-01T00:00:00.000`)).json;
+    assert.equal(before.toPlace, 'ഇൻഫോപാർക്ക്', 'a day before any route on record gets the latest one');
 
     assert.deepEqual((await lastPlaces(`contractId=${id}`, B)).json.fromPlace, null, 'another owner sees nothing');
     assert.equal((await lastPlaces('contractId=nope')).status, 400);
@@ -467,5 +511,53 @@ test('HTTP: km rules, savari bill and driver statement', { skip }, async (t) => 
     assert.equal((await call('GET', `/api/drivers/${driverId}/statement`, { token: A })).status, 400);
     assert.equal((await call('GET', `/api/drivers/${driverId}/statement?year=2026&month=11`, { token: B })).status, 404);
     assert.equal((await call('GET', '/api/drivers/nope/statement?year=2026&month=11', { token: A })).status, 404);
+  });
+
+  await t.test('drivers: other phone numbers beside the main one', async () => {
+    // Added with more numbers: blanks, repeats and the main number dropped.
+    const made = await call('POST', '/api/drivers', { token: A, body: {
+      name: 'Manoj', phone: '9847000001',
+      otherPhones: ['  9847 000 002 ', '', '+91 98470 00002', '9847000001', '04842000003']
+    } });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    assert.deepEqual(made.json.otherPhones, ['9847 000 002', '04842000003']);
+    const id = made.json._id;
+
+    // An older app sends name and phone only: the other numbers stay.
+    let edited = await call('PUT', `/api/drivers/${id}`, { token: A, body: { name: 'Manoj', phone: '9847000009' } });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.json.phone, '9847000009');
+    assert.deepEqual(edited.json.otherPhones, ['9847 000 002', '04842000003']);
+
+    // Made main: no longer listed again as another.
+    edited = await call('PUT', `/api/drivers/${id}`, { token: A, body: {
+      name: 'Manoj', phone: '9847000002', otherPhones: ['9847 000 002', '9847000009']
+    } });
+    assert.equal(edited.json.phone, '9847000002');
+    assert.deepEqual(edited.json.otherPhones, ['9847000009']);
+
+    // All taken away.
+    edited = await call('PUT', `/api/drivers/${id}`, { token: A, body: { name: 'Manoj', phone: '9847000002', otherPhones: [] } });
+    assert.deepEqual(edited.json.otherPhones, []);
+
+    // Wrong ones are refused in Malayalam, and nothing changes.
+    for (const otherPhones of [['12345'], 'not a list', [42], ['9'.repeat(21)]]) {
+      const bad = await call('PUT', `/api/drivers/${id}`, { token: A, body: { name: 'Manoj', phone: '9847000002', otherPhones } });
+      assert.equal(bad.status, 400, JSON.stringify(otherPhones));
+      assert.match(bad.json.message, /ഫോൺ നമ്പർ ശരിയല്ല/);
+    }
+    const tooMany = await call('POST', '/api/drivers', { token: A, body: {
+      name: 'Shaji', phone: '9847100000',
+      otherPhones: ['9847100001', '9847100002', '9847100003', '9847100004', '9847100005']
+    } });
+    assert.equal(tooMany.status, 400);
+    assert.match(tooMany.json.message, /4 നമ്പർ വരെ/);
+
+    // Another owner can't touch them.
+    assert.equal((await call('PUT', `/api/drivers/${id}`, { token: B, body: { otherPhones: ['9847000077'] } })).status, 404);
+    const list = await call('GET', '/api/drivers', { token: A });
+    assert.deepEqual(list.json.find((d) => d._id === id).otherPhones, []);
+    // A driver from before other numbers reads as none.
+    assert.deepEqual(list.json.find((d) => d._id === driverId).otherPhones, []);
   });
 });

@@ -4,6 +4,7 @@ const Trip = require('../models/Trip');
 const Contract = require('../models/Contract');
 const Vehicle = require('../models/Vehicle');
 const Driver = require('../models/Driver');
+const Expense = require('../models/Expense');
 const auth = require('../middleware/auth');
 const { queryFrom, containsRegex, vehicleIdsMatching } = require('../utils/search');
 const { startOfBusinessToday } = require('../utils/clock');
@@ -105,6 +106,86 @@ router.get('/last-places', auth, async (req, res) => {
     res.json(last || { fromPlace: null, toPlace: null, tripDate: null });
   } catch (error) {
     serverError(res, error, 'last places');
+  }
+});
+
+/**
+ * Totals for each day with trips in [startDate, endDate] (at most 62 days),
+ * for the day headings of the trips list: the list loads ten trips at a time,
+ * so it cannot add a day up itself. Profit is worked out as the dashboard
+ * does it: income less driver salary less the day's other expenses. With
+ * ?tripType=contract|savari only those trips count, and expenses (which
+ * belong to no trip type) are left out.
+ */
+router.get('/days', auth, async (req, res) => {
+  try {
+    const from = new Date(req.query.startDate);
+    const to = new Date(req.query.endDate);
+    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to < from) {
+      return res.status(400).json({ message: 'തീയതി ശരിയല്ല.' });
+    }
+    to.setHours(23, 59, 59, 999);
+    if (to - from > 62 * 24 * 60 * 60 * 1000) {
+      return res.status(400).json({ message: 'രണ്ടു മാസത്തിൽ കൂടുതൽ ഒന്നിച്ച് കാണിക്കാനാവില്ല.' });
+    }
+    const type = ['contract', 'savari'].includes(req.query.tripType) ? req.query.tripType : null;
+    if (req.query.tripType && !type) {
+      return res.status(400).json({ message: 'യാത്രയുടെ തരം ശരിയല്ല.' });
+    }
+
+    const userId = req.user.id;
+    // Stored dates are the owner's wall clock read in the server's own zone
+    // (utils/clock.js), so the day is counted in the server's zone too.
+    const offset = -from.getTimezoneOffset();
+    const timezone = `${offset < 0 ? '-' : '+'}${String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0')}${String(Math.abs(offset) % 60).padStart(2, '0')}`;
+    const dayOf = (field) => ({ $dateToString: { format: '%Y-%m-%d', date: field, timezone } });
+    const day = dayOf('$tripDate');
+    const tripMatch = { userId, tripDate: { $gte: from, $lte: to }, ...(type ? { tripType: type } : {}) };
+    const [trips, expenses] = await Promise.all([
+      Trip.aggregate([
+        { $match: tripMatch },
+        { $group: {
+          _id: day,
+          tripCount: { $sum: 1 },
+          contractTripCount: { $sum: { $cond: [{ $eq: ['$tripType', 'contract'] }, 1, 0] } },
+          savariTripCount: { $sum: { $cond: [{ $eq: ['$tripType', 'savari'] }, 1, 0] } },
+          revenue: { $sum: '$tripRate' },
+          driverSalary: { $sum: '$driverSalary' },
+          distance: { $sum: { $ifNull: ['$distance', 0] } },
+        } },
+      ]),
+      type ? [] : Expense.aggregate([
+        { $match: { userId, expenseDate: { $gte: from, $lte: to } } },
+        { $group: {
+          _id: dayOf('$expenseDate'),
+          amount: { $sum: '$amount' },
+          count: { $sum: 1 },
+        } },
+      ]),
+    ]);
+
+    const spent = new Map(expenses.map((e) => [e._id, e]));
+    const days = trips
+      .map((t) => {
+        const other = spent.get(t._id);
+        const otherExpense = other ? other.amount : 0;
+        return {
+          date: t._id,
+          tripCount: t.tripCount,
+          contractTripCount: t.contractTripCount,
+          savariTripCount: t.savariTripCount,
+          revenue: t.revenue,
+          driverSalary: t.driverSalary,
+          distance: t.distance,
+          otherExpense,
+          otherExpenseCount: other ? other.count : 0,
+          profit: t.revenue - t.driverSalary - otherExpense,
+        };
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+    res.json({ days, expensesIncluded: !type });
+  } catch (error) {
+    serverError(res, error, 'trip days');
   }
 });
 
