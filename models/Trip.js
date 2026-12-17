@@ -153,4 +153,19 @@ const tripSchema = new mongoose.Schema({
 // A driver's history screen and unpaid total.
 tripSchema.index({ userId: 1, driverId: 1, tripDate: -1 });
 
+// Each index below matches one way the app reads trips, equality fields
+// first, then the date it ranges over and the order it lists in, so a query
+// reads only the trips it returns instead of every trip of the account.
+//
+// The trips list, the dashboard's sums and the day totals: a month or a
+// day, newest first (the list's sort, so a page stops after its ten).
+tripSchema.index({ userId: 1, tripDate: -1, createdAt: -1 });
+// A vehicle's last end km for the trip form (lastKm.js), vehicle reports.
+tripSchema.index({ userId: 1, vehicleId: 1, tripDate: -1, createdAt: -1 });
+// A contract's last route for the trip form (tripPlaces.js), its bill.
+tripSchema.index({ userId: 1, contractId: 1, tripDate: -1, createdAt: -1 });
+// What is owed: unpaid trips are few, so the dashboard's owed card and a
+// driver's unpaid list skip the paid ones entirely.
+tripSchema.index({ userId: 1, driverSalaryPaid: 1, driverId: 1, tripDate: -1 });
+
 module.exports = mongoose.model('Trip', tripSchema);

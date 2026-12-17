@@ -19,6 +19,18 @@ const {
 const KM_REQUIRED = 'തുടങ്ങിയതും തീർന്നതുമായ കി.മീ ചേർക്കുക. കരാർ ബില്ലിനൊപ്പമുള്ള ട്രിപ്പ് ഷീറ്റിൽ ഇത് വേണം.';
 const KM_ORDER = 'തീർന്ന കി.മീ തുടങ്ങിയ കി.മീ-യേക്കാൾ കൂടുതലാവണം.';
 
+/**
+ * A listed trip's or contract's vehicle, by number, short name and model. The app reads
+ * only the number from it (rates and type come from the vehicles list), so
+ * the vehicle's type is not looked up: that lookup was one more database
+ * round trip after the vehicles one, on every page of trips.
+ */
+const VEHICLE_NUMBER = {
+  path: 'vehicleId',
+  select: 'vehicleNumber shortName model',
+  options: { excludeClassification: true },
+};
+
 const isReading = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
 /**
@@ -227,43 +239,51 @@ router.get('/', auth, async (req, res) => {
     // contract name. The app sends no date range with it, so it spans every
     // month — "when did I last drive Fathima?" has no month to pick.
     const q = queryFrom(req);
-    if (q) {
-      const rx = containsRegex(q);
-      const [vehicleIds, contractIds] = await Promise.all([
-        vehicleIdsMatching(Vehicle, req.user.id, q),
-        Contract.distinct('_id', { userId: req.user.id, contractName: rx }),
+
+    // The page of trips. A search first finds the vehicles and contracts it
+    // names; that runs alongside the lists below instead of before them.
+    const tripsAndTotal = (async () => {
+      if (q) {
+        const rx = containsRegex(q);
+        const [vehicleIds, contractIds] = await Promise.all([
+          vehicleIdsMatching(Vehicle, req.user.id, q),
+          Contract.distinct('_id', { userId: req.user.id, contractName: rx }),
+        ]);
+        filter.$or = [
+          { clientName: rx },
+          { clientMobile: rx },
+          { driverName: rx },
+          { notes: rx },
+          { fromPlace: rx },
+          { toPlace: rx },
+          { vehicleId: { $in: vehicleIds } },
+          { contractId: { $in: contractIds } },
+        ];
+      }
+      return Promise.all([
+        Trip.find(filter)
+          .populate('contractId', 'contractName rate averageDistance')
+          .populate(VEHICLE_NUMBER)
+          // By the day the trip happened, not the day it was typed in: the app
+          // groups this list under day headings, and a trip entered a few days
+          // late used to land at the top, splitting its day into two groups.
+          .sort({ tripDate: -1, createdAt: -1 })
+          .skip(offset)
+          .limit(limit),
+        Trip.countDocuments(filter),
       ]);
-      filter.$or = [
-        { clientName: rx },
-        { clientMobile: rx },
-        { driverName: rx },
-        { notes: rx },
-        { fromPlace: rx },
-        { toPlace: rx },
-        { vehicleId: { $in: vehicleIds } },
-        { contractId: { $in: contractIds } },
-      ];
-    }
-    
+    })();
+
     // A contract stays usable through the whole of its last day. Its end date
     // is stored as that day's midnight, so "after now" dropped it from the
     // trip form on the very day the contracts screen still showed it active.
     const startOfToday = startOfBusinessToday();
 
     // Execute all queries in parallel
-    const [trips, total, contracts, vehicles, drivers] = await Promise.all([
-      Trip.find(filter)
-        .populate('contractId', 'contractName rate averageDistance')
-        .populate('vehicleId', 'vehicleNumber model')
-        // By the day the trip happened, not the day it was typed in: the app
-        // groups this list under day headings, and a trip entered a few days
-        // late used to land at the top, splitting its day into two groups.
-        .sort({ tripDate: -1, createdAt: -1 })
-        .skip(offset)
-        .limit(limit),
-      Trip.countDocuments(filter),
+    const [[trips, total], contracts, vehicles, drivers] = await Promise.all([
+      tripsAndTotal,
       Contract.find({ userId: req.user.id, contractEndDate: { $gte: startOfToday } })
-        .populate('vehicleId', 'vehicleNumber model')
+        .populate(VEHICLE_NUMBER)
         .sort({ createdAt: -1 }),
       Vehicle.find({ userId: req.user.id })
         .sort({ createdAt: -1 }),
@@ -335,7 +355,7 @@ router.post('/', auth, async (req, res) => {
     
     const populatedTrip = await Trip.findById(savedTrip._id)
       .populate('contractId', 'contractName rate averageDistance')
-      .populate('vehicleId', 'vehicleNumber model');
+      .populate(VEHICLE_NUMBER);
     
     res.status(201).json(populatedTrip);
   } catch (error) {
@@ -449,7 +469,7 @@ router.put('/:id', auth, async (req, res) => {
       // Validators on, so an edit can't save a discount over 100%.
       { new: true, runValidators: true }
     ).populate('contractId', 'contractName rate averageDistance')
-     .populate('vehicleId', 'vehicleNumber model');
+     .populate('vehicleId', 'vehicleNumber shortName model');
     
     if (!trip) {
       return res.status(404).json({ message: 'Trip not found' });
@@ -479,7 +499,7 @@ router.get('/contract/:contractId', auth, async (req, res) => {
     const contract = await Contract.findOne({ 
       _id: req.params.contractId, 
       userId: req.user.id 
-    }).populate('vehicleId', 'vehicleNumber model');    
+    }).populate('vehicleId', 'vehicleNumber shortName model');
     
     if (!contract) {
       return res.status(404).json({ message: 'Contract not found' });

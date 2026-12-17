@@ -5,6 +5,8 @@
 // their LOCAL fields (see utils/clock.js), so everything here reads
 // getFullYear()/getMonth()/getDate()/getHours(), never the UTC ones.
 
+const { vehicleLabel } = require('../../utils/vehicleName');
+
 const MONTHS = [
   'ജനുവരി', 'ഫെബ്രുവരി', 'മാർച്ച്', 'ഏപ്രിൽ', 'മെയ്', 'ജൂൺ',
   'ജൂലൈ', 'ഓഗസ്റ്റ്', 'സെപ്റ്റംബർ', 'ഒക്ടോബർ', 'നവംബർ', 'ഡിസംബർ'
@@ -266,6 +268,7 @@ function documentsDue(vehicles, today, { all = false } = {}) {
         due.push({
           vehicleId: vehicle._id ? String(vehicle._id) : null,
           vehicleNumber: vehicle.vehicleNumber,
+          shortName: vehicle.shortName || null,
           field,
           label,
           expiry,
@@ -328,7 +331,7 @@ function documentsMessage(due, { all = false, contracts = [] } = {}) {
     const expired = due.filter((d) => d.daysLeft < 0);
     const upcoming = due.filter((d) => d.daysLeft >= 0);
     const line = (d, mark = '') =>
-      `${mark}<b>${escapeHtml(d.vehicleNumber)}</b>-ന്റെ ${d.label}\n` +
+      `${mark}<b>${escapeHtml(vehicleLabel(d))}</b>-ന്റെ ${d.label}\n` +
       `${dueWords(d.daysLeft)} (${shortDate(d.expiry, todayOf(d.expiry, d.daysLeft))})`;
     const parts = ['🚗 <b>വാഹന രേഖകൾ</b>'];
     if (expired.length > 0) {
@@ -386,7 +389,9 @@ function documentsKeyboard(due) {
   const vehicles = new Map();
   for (const d of due) {
     if (!d.vehicleId) continue;
-    const v = vehicles.get(d.vehicleId) || { number: d.vehicleNumber, count: 0, worst: Infinity };
+    const v = vehicles.get(d.vehicleId) || {
+      number: d.vehicleNumber, shortName: d.shortName, count: 0, worst: Infinity
+    };
     v.count += 1;
     v.worst = Math.min(v.worst, d.daysLeft);
     vehicles.set(d.vehicleId, v);
@@ -395,7 +400,8 @@ function documentsKeyboard(due) {
     .sort(([, a], [, b]) => a.worst - b.worst)
     .slice(0, 20)
     .map(([id, v]) => ({
-      text: `${urgencyMark(v.worst)} ${plateTail(v.number)} (${v.count})`,
+      // His own name for it ("P1") when it has one: shorter and what he says.
+      text: `${urgencyMark(v.worst)} ${v.shortName || plateTail(v.number)} (${v.count})`,
       callback_data: `dv:${id}`
     }));
   if (buttons.length === 0) return null;

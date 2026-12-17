@@ -3,9 +3,24 @@ const { serverError, pageAndLimit } = require('../utils/requestGuards');
 const router = express.Router();
 const Vehicle = require('../models/Vehicle');
 const auth = require('../middleware/auth');
+const { SHORT_NAME_MAX, tidyShortName } = require('../utils/vehicleName');
 
 const DUPLICATE_NUMBER = 'ഈ നമ്പറിൽ ഒരു വാഹനം ഇതിനകം ഉണ്ട്';
 const BAD_RATE = 'നിരക്ക് ശരിയായ സംഖ്യയായി നൽകുക';
+const DUPLICATE_SHORT_NAME = 'ഈ ചുരുക്കപ്പേര് മറ്റൊരു വാഹനത്തിന് ഉണ്ട്. വേറൊന്ന് നൽകുക.';
+const LONG_SHORT_NAME = `ചുരുക്കപ്പേര് ${SHORT_NAME_MAX} അക്ഷരത്തിൽ കൂടരുത്`;
+
+/**
+ * The short name ("P1") in [body], as an update object: empty when the client
+ * did not send one, so an app build that predates short names cannot wipe it
+ * by saving the vehicle. Blank clears it. Null when it is too long.
+ */
+function shortNameFrom(body) {
+  if (!('shortName' in body)) return {};
+  const shortName = tidyShortName(body.shortName);
+  if (shortName && shortName.length > SHORT_NAME_MAX) return null;
+  return { shortName };
+}
 
 /**
  * The owner's own savari rates present in [body], as an update object.
@@ -36,17 +51,34 @@ function ownRatesFrom(body) {
 const isDuplicateNumber = (error) =>
   error?.code === 11000 && /numberKey|vehicleNumber/.test(error.message);
 
+/** Duplicate-key errors from the per-user short name index. */
+const isDuplicateShortName = (error) =>
+  error?.code === 11000 && /shortNameKey/.test(error.message);
+
+/** The 409 for a number or short name another vehicle has, or false. */
+function duplicateResponse(res, error) {
+  if (isDuplicateShortName(error)) {
+    return res.status(409).json({ message: DUPLICATE_SHORT_NAME, field: 'shortName' });
+  }
+  if (isDuplicateNumber(error)) {
+    return res.status(409).json({ message: DUPLICATE_NUMBER });
+  }
+  return false;
+}
+
 // Get all vehicles for authenticated user with pagination
 router.get('/', auth, async (req, res) => {
   try {
     const { page, limit, offset } = pageAndLimit(req.query, 10);
     
-    const vehicles = await Vehicle.find({ userId: req.user.id })
-      .sort({ createdAt: -1 })
-      .skip(offset)
-      .limit(limit);
-      
-    const total = await Vehicle.countDocuments({ userId: req.user.id });
+    // Together, not one after the other.
+    const [vehicles, total] = await Promise.all([
+      Vehicle.find({ userId: req.user.id })
+        .sort({ createdAt: -1 })
+        .skip(offset)
+        .limit(limit),
+      Vehicle.countDocuments({ userId: req.user.id }),
+    ]);
     
     res.json({
       vehicles,
@@ -84,6 +116,8 @@ router.post('/', auth, async (req, res) => {
 
     const rates = ownRatesFrom(req.body);
     if (!rates) return res.status(400).json({ message: BAD_RATE });
+    const shortName = shortNameFrom(req.body);
+    if (!shortName) return res.status(400).json({ message: LONG_SHORT_NAME, field: 'shortName' });
 
     const vehicle = new Vehicle({
       vehicleNumber,
@@ -95,6 +129,7 @@ router.post('/', auth, async (req, res) => {
       pollutionDate,
       classificationId,
       ...rates,
+      ...shortName,
       userId: req.user.id,
     });
 
@@ -103,9 +138,7 @@ router.post('/', auth, async (req, res) => {
     await vehicle.populate('classificationId');
     res.status(201).json(vehicle);
   } catch (error) {
-    if (isDuplicateNumber(error)) {
-      return res.status(409).json({ message: DUPLICATE_NUMBER });
-    }
+    if (duplicateResponse(res, error)) return;
     res.status(400).json({ message: 'Error creating vehicle' });
   }
 });
@@ -126,6 +159,8 @@ router.put('/:id', auth, async (req, res) => {
 
     const rates = ownRatesFrom(req.body);
     if (!rates) return res.status(400).json({ message: BAD_RATE });
+    const shortName = shortNameFrom(req.body);
+    if (!shortName) return res.status(400).json({ message: LONG_SHORT_NAME, field: 'shortName' });
 
     const vehicle = await Vehicle.findOneAndUpdate(
       { _id: req.params.id, userId: req.user.id },
@@ -139,6 +174,7 @@ router.put('/:id', auth, async (req, res) => {
         pollutionDate,
         classificationId,
         ...rates,
+        ...shortName,
       },
       { new: true, runValidators: true }
     ).populate('classificationId');
@@ -149,9 +185,7 @@ router.put('/:id', auth, async (req, res) => {
 
     res.json(vehicle);
   } catch (error) {
-    if (isDuplicateNumber(error)) {
-      return res.status(409).json({ message: DUPLICATE_NUMBER });
-    }
+    if (duplicateResponse(res, error)) return;
     res.status(400).json({ message: 'Error updating vehicle' });
   }
 });
