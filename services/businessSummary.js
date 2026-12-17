@@ -318,7 +318,7 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
     Vehicle.find({ userId }).select(
       'vehicleNumber insuranceExpiry taxDate testDate pollutionDate'
     ),
-    Driver.find({ userId }).select('name phone'),
+    Driver.find({ userId }).select('name phone otherPhones'),
     Trip.exists({ userId })
   ]);
 
@@ -342,7 +342,7 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
     const driver = entry.driverId
       ? driverById.get(String(entry.driverId))
       : driverByName.get(normaliseName(entry.driverName));
-    return { ...entry, phone: driver?.phone || null };
+    return { ...entry, phone: driver?.phone || null, otherPhones: driver?.otherPhones || [] };
   });
 
   // Documents already expired, or expiring within 30 days.

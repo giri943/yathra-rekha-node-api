@@ -137,6 +137,16 @@ const editMessageReplyMarkup = (chatId, messageId, replyMarkup) => call('editMes
   reply_markup: replyMarkup
 });
 
+/**
+ * Deletes up to 100 messages of one chat. Telegram lets a bot delete its own
+ * messages and, in a private chat, the person's; only those under 48 hours
+ * old. Ones it can't delete are skipped without an error.
+ */
+const deleteMessages = (chatId, messageIds) => call('deleteMessages', {
+  chat_id: chatId,
+  message_ids: messageIds
+});
+
 const answerCallbackQuery = (id, text) => call('answerCallbackQuery', {
   callback_query_id: id,
   ...(text ? { text } : {})
@@ -158,6 +168,7 @@ module.exports = {
   sendMessage,
   editMessageText,
   editMessageReplyMarkup,
+  deleteMessages,
   answerCallbackQuery,
   sendDocument,
   TelegramError,
