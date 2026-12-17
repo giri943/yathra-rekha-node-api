@@ -2,7 +2,7 @@ const Trip = require('../models/Trip');
 const Vehicle = require('../models/Vehicle');
 const Driver = require('../models/Driver');
 const Expense = require('../models/Expense');
-const { businessNow } = require('../utils/clock');
+const { businessNow, asOfCovering } = require('../utils/clock');
 const { normaliseName } = require('../utils/names');
 
 // Business dashboard: revenue, expense and profit for a given month, plus
@@ -28,6 +28,16 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
 
   const monthStart = new Date(year, month - 1, 1, 0, 0, 0, 0);
   const monthEnd = new Date(year, month, 0, 23, 59, 59, 999);
+
+  // One day of the month instead of all of it, when [query.day] (1-31) is
+  // given: the app's details page picked from its calendar. Totals, clients
+  // and vehicles then cover that day; what is owed and what is expiring do
+  // not depend on the day shown. Anything else for day is ignored.
+  const dayOfMonth = parseInt(query.day);
+  const day =
+    dayOfMonth >= 1 && dayOfMonth <= monthEnd.getDate() ? dayOfMonth : null;
+  const rangeStart = day ? new Date(year, month - 1, day, 0, 0, 0, 0) : monthStart;
+  const rangeEnd = day ? new Date(year, month - 1, day, 23, 59, 59, 999) : monthEnd;
 
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
   const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
@@ -116,7 +126,8 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
           $group: {
             _id: null,
             amount: { $sum: '$driverSalary' },
-            tripCount: { $sum: 1 }
+            tripCount: { $sum: 1 },
+            newestCreatedAt: { $max: '$createdAt' }
           }
         }
       ])
@@ -125,6 +136,7 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
     return {
       amount: totals?.amount || 0,
       tripCount: totals?.tripCount || 0,
+      newestCreatedAt: totals?.newestCreatedAt || null,
       drivers: byDriver.map((row) => ({
         driverId: row.driverId ? String(row.driverId) : null,
         driverName: row.driverName || '—',
@@ -285,13 +297,17 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
   // reads that as bad news, not as arithmetic.
   const isCurrentMonth =
     year === now.getFullYear() && month === now.getMonth() + 1;
-  const previousStart = new Date(year, month - 2, 1, 0, 0, 0, 0);
   const previousMonthDays = new Date(year, month - 1, 0).getDate();
-  const previousEnd = isCurrentMonth
-    ? new Date(year, month - 2, Math.min(now.getDate(), previousMonthDays), 23, 59, 59, 999)
-    : new Date(year, month - 1, 0, 23, 59, 59, 999);
+  // For one day, the day before it.
+  const previousStart = day
+    ? new Date(year, month - 1, day - 1, 0, 0, 0, 0)
+    : new Date(year, month - 2, 1, 0, 0, 0, 0);
+  const previousEnd = day
+    ? new Date(year, month - 1, day - 1, 23, 59, 59, 999)
+    : isCurrentMonth
+      ? new Date(year, month - 2, Math.min(now.getDate(), previousMonthDays), 23, 59, 59, 999)
+      : new Date(year, month - 1, 0, 23, 59, 59, 999);
 
-  const asOf = new Date();
   const [
     today,
     monthTotals,
@@ -307,14 +323,14 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
     anyTrip
   ] = await Promise.all([
     summarise(todayStart, todayEnd),
-    summarise(monthStart, monthEnd),
+    summarise(rangeStart, rangeEnd),
     summarise(previousStart, previousEnd),
     otherExpenses(todayStart, todayEnd),
-    otherExpenses(monthStart, monthEnd),
+    otherExpenses(rangeStart, rangeEnd),
     otherExpenses(previousStart, previousEnd),
     unpaidSalary(new Date(0), monthEnd),
-    perClient(monthStart, monthEnd),
-    perVehicle(monthStart, monthEnd),
+    perClient(rangeStart, rangeEnd),
+    perVehicle(rangeStart, rangeEnd),
     Vehicle.find({ userId }).select(
       'vehicleNumber insuranceExpiry taxDate testDate pollutionDate'
     ),
@@ -336,6 +352,13 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
   // Attach phone numbers so the owner can ring a driver straight from the
   // amount owed: by id, or by name for trips saved before driver ids. No
   // number when the driver has since been deleted.
+  // Kerala's wall clock, as the trips' createdAt is (the app and Telegram
+  // both send it that way): a real instant is 5 h 30 m behind on Render, and
+  // a trip added in the last 5 h 30 m was skipped when settled. Never older
+  // than the newest trip counted, for trips another server saved.
+  const { newestCreatedAt, ...unpaidFields } = unpaid;
+  const asOf = asOfCovering(newestCreatedAt);
+
   const driverById = new Map(drivers.map((d) => [String(d._id), d]));
   const driverByName = new Map(drivers.map((d) => [normaliseName(d.name), d]));
   unpaid.drivers = unpaid.drivers.map((entry) => {
@@ -378,14 +401,16 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
   return {
     year,
     month,
+    // The day shown, or null for the whole month.
+    day,
     today: withExpenses(today, todayExpenses),
     summary: withExpenses(monthTotals, monthExpenses),
     previous: withExpenses(previousTotals, previousExpenses),
     // Tells the app which comparison it is showing, so it can say so.
-    previousIsToDate: isCurrentMonth,
+    previousIsToDate: !day && isCurrentMonth,
     // When the owed amounts were worked out: settling from this card marks
     // only trips saved before it, so a trip added meanwhile stays owed.
-    unpaidDriverSalary: { ...unpaid, asOf },
+    unpaidDriverSalary: { ...unpaidFields, asOf },
     clients,
     vehicles,
     expiringDocuments,

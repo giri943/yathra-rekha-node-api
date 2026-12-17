@@ -10,7 +10,10 @@
 // businessNow() returns a Date whose LOCAL fields (getDate(), getHours()...)
 // are Kerala's current wall clock, i.e. the same convention the stored dates
 // use. Use it for "today", "this month" and "has this expired yet"; never
-// for timestamps (createdAt, token expiry), which stay real instants.
+// for timestamps such as token expiry, which stay real instants. A trip's
+// createdAt is the exception: the app and Telegram send it as this wall
+// clock, so anything compared with it ("saved before this screen") must be
+// businessNow() too.
 //
 // Setting process.env.TZ instead would also move how every incoming date is
 // parsed, shifting all records already saved by 5 h 30 m.
@@ -27,4 +30,13 @@ function startOfBusinessToday(at) {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
 }
 
-module.exports = { businessNow, startOfBusinessToday };
+// The "as of" stamp for an owed amount: settling marks only trips saved
+// before it. Never older than the newest trip counted, so whichever server
+// (or clock) saved a trip, a trip on screen is always settled with the rest.
+function asOfCovering(newestCreatedAt, at) {
+  const now = businessNow(at);
+  const newest = newestCreatedAt ? new Date(newestCreatedAt) : null;
+  return newest && !Number.isNaN(newest.getTime()) && newest > now ? newest : now;
+}
+
+module.exports = { businessNow, startOfBusinessToday, asOfCovering };
