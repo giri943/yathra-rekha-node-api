@@ -247,7 +247,10 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
         },
         { $group: { _id: '$vehicleId', amount: { $sum: '$amount' } } }
       ]),
-      Vehicle.find({ userId }).select('vehicleNumber model')
+      // Number and model only: no vehicle-type lookup after this one.
+      Vehicle.find({ userId })
+        .select('vehicleNumber model')
+        .setOptions({ excludeClassification: true })
     ]);
 
     const byId = new Map(vehicles.map((v) => [v._id.toString(), v]));
@@ -331,9 +334,9 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
     unpaidSalary(new Date(0), monthEnd),
     perClient(rangeStart, rangeEnd),
     perVehicle(rangeStart, rangeEnd),
-    Vehicle.find({ userId }).select(
-      'vehicleNumber insuranceExpiry taxDate testDate pollutionDate'
-    ),
+    Vehicle.find({ userId })
+      .select('vehicleNumber insuranceExpiry taxDate testDate pollutionDate')
+      .setOptions({ excludeClassification: true }),
     Driver.find({ userId }).select('name phone otherPhones'),
     Trip.exists({ userId })
   ]);

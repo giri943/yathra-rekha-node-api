@@ -49,7 +49,13 @@ router.get('/', auth, async (req, res) => {
 
     const [expenses, total, sums] = await Promise.all([
       Expense.find(filter)
-        .populate('vehicleId', 'vehicleNumber model')
+        // Number and model only. The app reads the number; looking up the
+        // vehicle's type as well was one more database round trip.
+        .populate({
+          path: 'vehicleId',
+          select: 'vehicleNumber model',
+          options: { excludeClassification: true },
+        })
         .sort({ expenseDate: -1, createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit),

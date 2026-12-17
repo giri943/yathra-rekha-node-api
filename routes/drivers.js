@@ -119,15 +119,19 @@ router.put('/:id', auth, async (req, res) => {
 // so trips saved before driver ids are included.
 router.get('/:id/summary', auth, async (req, res) => {
   try {
-    const driver = await Driver.findOne({ _id: req.params.id, userId: req.user.id });
-    if (!driver) {
-      return res.status(404).json({ message: 'ഈ ഡ്രൈവറെ കണ്ടെത്തിയില്ല' });
-    }
+    const driverQuery = Driver.findOne({ _id: req.params.id, userId: req.user.id });
+    // A malformed id fails here exactly as before (the catch below).
+    if (!mongoose.isValidObjectId(req.params.id)) await driverQuery;
+    const driverId = new mongoose.Types.ObjectId(String(req.params.id));
 
     const now = businessNow();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    // This user's trips of this driver id: the same as the found driver's
+    // own userId and _id, so the totals can run alongside the lookup instead
+    // of after it. For an id that is not this user's driver they match
+    // nothing, and the answer is the 404 below anyway.
     const totalsFor = (extra) => Trip.aggregate([
-      { $match: { userId: driver.userId, driverId: driver._id, ...extra } },
+      { $match: { userId: req.user.id, driverId, ...extra } },
       {
         $group: {
           _id: null,
@@ -149,11 +153,15 @@ router.get('/:id/summary', auth, async (req, res) => {
     }));
 
     const strip = ({ newestCreatedAt, ...totals }) => totals;
-    const [allTime, thisMonth, unpaidRow] = await Promise.all([
+    const [driver, allTime, thisMonth, unpaidRow] = await Promise.all([
+      driverQuery,
       totalsFor({}).then(strip),
       totalsFor({ tripDate: { $gte: monthStart } }).then(strip),
       totalsFor({ driverSalaryPaid: false }),
     ]);
+    if (!driver) {
+      return res.status(404).json({ message: 'ഈ ഡ്രൈവറെ കണ്ടെത്തിയില്ല' });
+    }
     // See /reports/dashboard: covers every owed trip shown, whoever saved it.
     const asOf = asOfCovering(unpaidRow.newestCreatedAt);
     const unpaid = strip(unpaidRow);
