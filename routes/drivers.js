@@ -13,7 +13,7 @@ const DUPLICATE_NAME =
 
 const { sameName } = require('../utils/names');
 const { cleanOtherPhones } = require('../utils/driverPhones');
-const { businessNow } = require('../utils/clock');
+const { businessNow, asOfCovering } = require('../utils/clock');
 
 /**
  * Whether another of this user's drivers already has [name].
@@ -124,7 +124,6 @@ router.get('/:id/summary', auth, async (req, res) => {
       return res.status(404).json({ message: 'ഈ ഡ്രൈവറെ കണ്ടെത്തിയില്ല' });
     }
 
-    const asOf = new Date(); // see /reports/dashboard
     const now = businessNow();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const totalsFor = (extra) => Trip.aggregate([
@@ -137,9 +136,11 @@ router.get('/:id/summary', auth, async (req, res) => {
           distance: { $sum: { $ifNull: ['$distance', 0] } },
           firstTripDate: { $min: '$tripDate' },
           lastTripDate: { $max: '$tripDate' },
+          newestCreatedAt: { $max: '$createdAt' },
         },
       },
     ]).then(([row]) => ({
+      newestCreatedAt: row?.newestCreatedAt || null,
       tripCount: row?.tripCount || 0,
       salary: row?.salary || 0,
       distance: row?.distance || 0,
@@ -147,11 +148,15 @@ router.get('/:id/summary', auth, async (req, res) => {
       lastTripDate: row?.lastTripDate || null,
     }));
 
-    const [allTime, thisMonth, unpaid] = await Promise.all([
-      totalsFor({}),
-      totalsFor({ tripDate: { $gte: monthStart } }),
+    const strip = ({ newestCreatedAt, ...totals }) => totals;
+    const [allTime, thisMonth, unpaidRow] = await Promise.all([
+      totalsFor({}).then(strip),
+      totalsFor({ tripDate: { $gte: monthStart } }).then(strip),
       totalsFor({ driverSalaryPaid: false }),
     ]);
+    // See /reports/dashboard: covers every owed trip shown, whoever saved it.
+    const asOf = asOfCovering(unpaidRow.newestCreatedAt);
+    const unpaid = strip(unpaidRow);
 
     res.json({ driver, allTime, thisMonth, unpaid, asOf });
   } catch (error) {
