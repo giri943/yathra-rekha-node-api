@@ -26,11 +26,13 @@ const containsRegex = (q) => new RegExp(escapeRegex(q), 'i');
  */
 async function vehicleIdsMatching(Vehicle, userId, q) {
   const key = Vehicle.toNumberKey(q);
-  if (key.length < 2) return [];
-  return Vehicle.distinct('_id', {
-    userId,
-    numberKey: { $regex: escapeRegex(key) },
-  });
+  // The owner's own name for a vehicle ("P1") matches whole: "P1" is not P10.
+  const shortKey = Vehicle.toShortKey(q);
+  const either = [];
+  if (key.length >= 2) either.push({ numberKey: { $regex: escapeRegex(key) } });
+  if (shortKey) either.push({ shortNameKey: shortKey });
+  if (either.length === 0) return [];
+  return Vehicle.distinct('_id', { userId, $or: either });
 }
 
 module.exports = { queryFrom, containsRegex, vehicleIdsMatching };

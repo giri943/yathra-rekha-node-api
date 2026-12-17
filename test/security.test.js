@@ -222,6 +222,79 @@ test('HTTP: OWASP checks and normal app flows', { skip }, async (t) => {
     assert.equal(await Trip.countDocuments({ driverSalaryPaid: true }), 0, 'nothing was marked paid');
   });
 
+  await t.test('"paid" from the dashboard settles a trip added a minute ago', async () => {
+    // The app sends createdAt as the phone's Kerala wall clock, no zone.
+    const { businessNow } = require('../utils/clock');
+    const wall = businessNow(Date.now() - 60 * 1000);
+    const pad = (n) => String(n).padStart(2, '0');
+    const createdAt = `${wall.getFullYear()}-${pad(wall.getMonth() + 1)}-${pad(wall.getDate())}` +
+      `T${pad(wall.getHours())}:${pad(wall.getMinutes())}:${pad(wall.getSeconds())}.000`;
+    const today = `${wall.getFullYear()}-${pad(wall.getMonth() + 1)}-${pad(wall.getDate())}T00:00:00.000`;
+    const added = await call('POST', '/api/trips', {
+      token: A,
+      body: tripBody(vehicleA, { driverName: 'Salary Check', tripDate: today, createdAt })
+    });
+    assert.equal(added.status, 201, added.text);
+
+    const board = await call('GET', `/api/reports/dashboard?year=${wall.getFullYear()}&month=${wall.getMonth() + 1}`, { token: A });
+    assert.equal(board.status, 200, board.text);
+    const owed = board.json.unpaidDriverSalary.drivers.find((d) => d.driverName === 'Salary Check');
+    assert.equal(owed.amount, 300);
+
+    const settle = await call('POST', '/api/trips/settle-salary', {
+      token: A,
+      body: {
+        driverName: 'Salary Check',
+        until: `${wall.getFullYear()}-${pad(wall.getMonth() + 1)}-${pad(wall.getDate())}T23:59:59.000`,
+        createdBefore: board.json.unpaidDriverSalary.asOf
+      }
+    });
+    assert.equal(settle.status, 200, settle.text);
+    assert.equal(settle.json.updated, 1, 'the trip on the card was settled');
+    assert.equal((await Trip.findById(added.json._id)).driverSalaryPaid, true);
+    await Trip.deleteOne({ _id: added.json._id });
+  });
+
+  await t.test('"paid" settles a trip whose time another server wrote 5 h 30 m ahead', async () => {
+    // Saved through a server in another zone (Render, UTC) and read by this
+    // one: its createdAt can be hours "ahead" of this server's clock.
+    const { businessNow } = require('../utils/clock');
+    const wall = businessNow();
+    const pad = (n) => String(n).padStart(2, '0');
+    const date = `${wall.getFullYear()}-${pad(wall.getMonth() + 1)}-${pad(wall.getDate())}`;
+    const added = await call('POST', '/api/trips', {
+      token: A,
+      body: tripBody(vehicleA, {
+        driverName: 'Other Clock', tripDate: `${date}T00:00:00.000`,
+        createdAt: new Date(Date.now() + 330 * 60 * 1000).toISOString()
+      })
+    });
+    assert.equal(added.status, 201, added.text);
+
+    const board = await call('GET', `/api/reports/dashboard?year=${wall.getFullYear()}&month=${wall.getMonth() + 1}`, { token: A });
+    assert.equal(board.json.unpaidDriverSalary.newestCreatedAt, undefined, 'internal field not sent');
+    const settle = await call('POST', '/api/trips/settle-salary', {
+      token: A,
+      body: { driverName: 'Other Clock', until: `${date}T23:59:59.000`, createdBefore: board.json.unpaidDriverSalary.asOf }
+    });
+    assert.equal(settle.json.updated, 1, settle.text);
+
+    // A trip saved after the screen was shown still stays owed.
+    const later = await call('POST', '/api/trips', {
+      token: A,
+      body: tripBody(vehicleA, {
+        driverName: 'Other Clock', tripDate: `${date}T00:00:00.000`,
+        createdAt: new Date(Date.now() + 340 * 60 * 1000).toISOString()
+      })
+    });
+    const again = await call('POST', '/api/trips/settle-salary', {
+      token: A,
+      body: { driverName: 'Other Clock', until: `${date}T23:59:59.000`, createdBefore: board.json.unpaidDriverSalary.asOf }
+    });
+    assert.equal(again.json.updated, 0, 'the later trip was not in what was paid');
+    await Trip.deleteMany({ _id: { $in: [added.json._id, later.json._id] } });
+  });
+
   await t.test('login with an operator as password fails cleanly', async () => {
     const r = await call('POST', '/api/auth/login', { body: { emailOrPhone: 'a@test.local', password: { $gt: '' } } });
     assert.equal(r.status, 401);

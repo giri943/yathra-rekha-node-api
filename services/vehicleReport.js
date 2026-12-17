@@ -188,7 +188,7 @@ const COST_GROUPS = {
 async function vehicleMonth(userId, year, month, { now = new Date() } = {}) {
   const { start, end } = monthRange(year, month);
   const [owned, tripRows, expenseRows] = await Promise.all([
-    Vehicle.find({ userId }).select('vehicleNumber model').setOptions({ excludeClassification: true }).lean(),
+    Vehicle.find({ userId }).select('vehicleNumber shortName model').setOptions({ excludeClassification: true }).lean(),
     Trip.aggregate([
       { $match: { userId, tripDate: { $gte: start, $lte: end } } },
       {
@@ -249,6 +249,7 @@ async function vehicleMonth(userId, year, month, { now = new Date() } = {}) {
     return {
       vehicleId: id,
       vehicleNumber: v?.vehicleNumber || null, // null: deleted since
+      shortName: v?.shortName || null,
       model: v?.model || '',
       tripCount: t?.tripCount || 0,
       revenue,

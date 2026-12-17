@@ -91,6 +91,34 @@ test('vehicle report', { skip }, async (t) => {
     assert.equal(october.business, 1000);
   });
 
+  await t.test('one day of a month: only that day, the rest as for the month', async () => {
+    const month = await buildDashboard(userId, { year: 2026, month: 10 }, { now: november });
+    const seventh = await buildDashboard(userId, { year: 2026, month: 10, day: 7 }, { now: november });
+    assert.equal(seventh.day, 7);
+    assert.equal(seventh.summary.tripCount, 1);
+    assert.equal(seventh.summary.revenue, 2000);
+    assert.equal(seventh.summary.otherExpense, 0);
+    assert.deepEqual(seventh.clients.map((c) => c.clientName), ['ABC School']);
+    assert.equal(seventh.previousIsToDate, false);
+    // Owed salary and expiring documents do not depend on the day shown.
+    assert.deepEqual(seventh.unpaidDriverSalary.drivers, month.unpaidDriverSalary.drivers);
+    assert.deepEqual(seventh.expiringDocuments, month.expiringDocuments);
+
+    const eighth = await buildDashboard(userId, { year: 2026, month: 10, day: 8 }, { now: november });
+    assert.equal(eighth.summary.tripCount, 0);
+    assert.equal(eighth.summary.otherExpense, 3000);
+    // The day before is the comparison.
+    assert.equal(eighth.previous.revenue, 2000);
+
+    // Not a day of that month: the whole month, as before.
+    for (const day of ['32', 'x', '0']) {
+      const whole = await buildDashboard(userId, { year: 2026, month: 10, day }, { now: november });
+      assert.equal(whole.day, null);
+      assert.equal(whole.summary.revenue, month.summary.revenue);
+    }
+    assert.equal(month.day, null);
+  });
+
   await t.test('costs grouped the way he thinks of them', () => {
     const vb = byNumber('KL-07-BB-2222');
     assert.deepEqual(vb.costs, { fuel: 3000, repairs: 500, papers: 7000, other: 0 });

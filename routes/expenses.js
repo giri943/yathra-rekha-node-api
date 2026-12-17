@@ -49,7 +49,13 @@ router.get('/', auth, async (req, res) => {
 
     const [expenses, total, sums] = await Promise.all([
       Expense.find(filter)
-        .populate('vehicleId', 'vehicleNumber model')
+        // Names only. The app reads the number and short name; looking up the
+        // vehicle's type as well was one more database round trip.
+        .populate({
+          path: 'vehicleId',
+          select: 'vehicleNumber shortName model',
+          options: { excludeClassification: true },
+        })
         .sort({ expenseDate: -1, createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit),
@@ -97,7 +103,7 @@ router.post('/', auth, async (req, res) => {
       });
       if (result.error) return res.status(400).json({ message: result.error });
       const first = await Expense.findById(result.expenses[0]._id)
-        .populate('vehicleId', 'vehicleNumber model').lean();
+        .populate('vehicleId', 'vehicleNumber shortName model').lean();
       return res.status(201).json({ ...first, sharedBetween: result.expenses.length });
     }
 
@@ -114,7 +120,7 @@ router.post('/', auth, async (req, res) => {
     const saved = await expense.save();
 
     const populated = await Expense.findById(saved._id)
-      .populate('vehicleId', 'vehicleNumber model');
+      .populate('vehicleId', 'vehicleNumber shortName model');
 
     res.status(201).json(populated);
   } catch (error) {
@@ -151,7 +157,7 @@ router.put('/:id', auth, async (req, res) => {
       { _id: req.params.id, userId: req.user.id },
       data,
       { new: true, runValidators: true }
-    ).populate('vehicleId', 'vehicleNumber model');
+    ).populate('vehicleId', 'vehicleNumber shortName model');
 
     if (!expense) {
       return res.status(404).json({ message: 'ചെലവ് കണ്ടെത്തിയില്ല' });
