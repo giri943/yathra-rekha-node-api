@@ -38,7 +38,8 @@ function tidyPlaces(tripData) {
  * From and to of the contract's last trip that has them, as
  * { fromPlace, toPlace, tripDate }, or null. Contract trips mostly run the
  * same route, so the next one starts filled in with it. With [before], only
- * trips dated before it count, as for the start km.
+ * trips dated before it count, as for the start km; when none of those has
+ * a route, the latest one does.
  */
 async function lastPlaces(userId, contractId, before) {
   const filter = {
@@ -47,11 +48,14 @@ async function lastPlaces(userId, contractId, before) {
     fromPlace: { $nin: [null, ''] },
     toPlace: { $nin: [null, ''] },
   };
-  if (before) filter.tripDate = { $lt: before };
-  const trip = await Trip.findOne(filter)
+  const find = (f) => Trip.findOne(f)
     .sort({ tripDate: -1, createdAt: -1 })
     .select('fromPlace toPlace tripDate')
     .lean();
+  let trip = await find(before ? { ...filter, tripDate: { $lt: before } } : filter);
+  // A trip entered for a day before any trip had a route (from and to are
+  // new): the contract's latest route is still the best guess.
+  if (!trip && before) trip = await find(filter);
   if (!trip) return null;
   return { fromPlace: trip.fromPlace, toPlace: trip.toPlace, tripDate: trip.tripDate };
 }

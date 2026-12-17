@@ -12,6 +12,7 @@ const DUPLICATE_NAME =
   'ഈ പേരിൽ ഒരു ഡ്രൈവർ ഇതിനകം ഉണ്ട്. വേർതിരിച്ചറിയാൻ പേരിൽ എന്തെങ്കിലും ചേർക്കുക';
 
 const { sameName } = require('../utils/names');
+const { cleanOtherPhones } = require('../utils/driverPhones');
 const { businessNow } = require('../utils/clock');
 
 /**
@@ -39,12 +40,15 @@ router.get('/', auth, async (req, res) => {
 router.post('/', auth, async (req, res) => {
   try {
     const { name, phone } = req.body;
+    const others = cleanOtherPhones(req.body.otherPhones, phone);
+    if (others.error) return res.status(400).json({ message: others.error });
     if (await nameTaken(req.user.id, name)) {
       return res.status(409).json({ message: DUPLICATE_NAME });
     }
     const driver = new Driver({
       name,
       phone,
+      otherPhones: others.phones,
       userId: req.user.id
     });
     await driver.save();
@@ -66,9 +70,17 @@ router.put('/:id', auth, async (req, res) => {
       return res.status(409).json({ message: DUPLICATE_NAME });
     }
 
+    // An app from before other numbers sends none: keep the ones there.
+    const mainPhone = phone !== undefined ? phone : previous.phone;
+    const others = cleanOtherPhones(
+      req.body.otherPhones !== undefined ? req.body.otherPhones : previous.otherPhones,
+      mainPhone
+    );
+    if (others.error) return res.status(400).json({ message: others.error });
+
     const driver = await Driver.findOneAndUpdate(
       { _id: req.params.id, userId: req.user.id },
-      { name, phone },
+      { name, phone, otherPhones: others.phones },
       { new: true, runValidators: true }
     );
 

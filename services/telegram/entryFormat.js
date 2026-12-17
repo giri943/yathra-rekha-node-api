@@ -161,17 +161,30 @@ const vehicleLabel = (v) => `${v.vehicleNumber}${v.model ? ` · ${v.model}` : ''
 /**
  * Which vehicle. [forExpense]: an expense, not a trip. [allowNone]: may be
  * the business's (tools, an accountant), not a vehicle's. [allowShare]:
- * fuel bought in a can for several vehicles.
+ * fuel bought in a can for several vehicles. [contractVehicleId]: a contract
+ * trip's usual vehicle, offered first and marked; another may stand in.
  */
-const vehiclePrompt = (nonce, vehicles, { forExpense = false, allowNone = false, allowShare = false } = {}) => prompt(nonce,
-  forExpense ? '🚗 ഏത് വാഹനത്തിന്റെ ചെലവാണ്?' : '🚗 ഏത് വാഹനം ആണ് ഓടിയത്?',
-  [
-    ...vehicles.map((v) => [button(vehicleLabel(v), flowData(nonce, 'veh', String(v._id)))]),
-    ...(allowShare && vehicles.length > 1
-      ? [[button('🛢️ പല വാഹനങ്ങൾക്ക് (കാനിൽ)', flowData(nonce, 'veh', 'share'))]]
-      : []),
-    ...(allowNone ? [[button('🏢 ഒരു വാഹനത്തിനുമല്ല', flowData(nonce, 'veh', 'none'))]] : [])
-  ]);
+const vehiclePrompt = (nonce, vehicles, {
+  forExpense = false, allowNone = false, allowShare = false, contractVehicleId = null
+} = {}) => {
+  const usual = contractVehicleId
+    ? vehicles.find((v) => String(v._id) === String(contractVehicleId))
+    : null;
+  const ordered = usual ? [usual, ...vehicles.filter((v) => v !== usual)] : vehicles;
+  const question = forExpense ? '🚗 ഏത് വാഹനത്തിന്റെ ചെലവാണ്?' : '🚗 ഏത് വാഹനം ആണ് ഓടിയത്?';
+  return prompt(nonce,
+    usual ? `${question}\n${hint('✅ ഉള്ളത് കരാറിലെ വാഹനം. വേറെ വാഹനം ഓടിയെങ്കിൽ അത് തിരഞ്ഞെടുക്കൂ.')}` : question,
+    [
+      ...ordered.map((v) => [button(
+        v === usual ? `✅ ${vehicleLabel(v)} (കരാറിലെ വാഹനം)` : vehicleLabel(v),
+        flowData(nonce, 'veh', String(v._id))
+      )]),
+      ...(allowShare && vehicles.length > 1
+        ? [[button('🛢️ പല വാഹനങ്ങൾക്ക് (കാനിൽ)', flowData(nonce, 'veh', 'share'))]]
+        : []),
+      ...(allowNone ? [[button('🏢 ഒരു വാഹനത്തിനുമല്ല', flowData(nonce, 'veh', 'none'))]] : [])
+    ]);
+};
 
 /** Ticking the vehicles a can of fuel was shared between. */
 const sharePrompt = (nonce, vehicles, selected) => prompt(nonce,
@@ -354,9 +367,10 @@ function tripSummary(nonce, draft, view, today) {
         button(draft.salaryPaid ? '☑️ ശമ്പളം കൊടുത്തു' : '⬜ ശമ്പളം കൊടുത്തു', flowData(nonce, 'paid'))
       ],
       [
-        button('📍 സ്ഥലം', flowData(nonce, 'ed', 'route')),
-        button('📝 കുറിപ്പ്', flowData(nonce, 'ed', 'note'))
+        button('🚗 വാഹനം', flowData(nonce, 'ed', 'veh')),
+        button('📍 സ്ഥലം', flowData(nonce, 'ed', 'route'))
       ],
+      [button('📝 കുറിപ്പ്', flowData(nonce, 'ed', 'note'))],
       cancelRow(nonce)
     ]
   };
@@ -800,6 +814,8 @@ function driverSummaryText(driver, { thisMonth, lastMonth, unpaid, allTime }, to
   const month = (name, t) => `📅 ${name}: ${t.tripCount} ട്രിപ്പ് · ശമ്പളം ${money(t.salary)}`;
   const lines = [
     `🧑‍✈️ <b>${escapeHtml(driver.name)}</b>${driver.phone ? ` · ${phoneText(driver.phone)}` : ''}`,
+    // Other numbers, each a tap to call; WhatsApp below uses the main one.
+    ...(driver.otherPhones || []).filter(Boolean).map((p) => `📞 ${phoneText(p)}`),
     '',
     unpaid.salary > 0
       ? `⏳ <b>കൊടുക്കാനുണ്ട്: ${money(unpaid.salary)}</b>\n${hint(`${unpaid.tripCount} ട്രിപ്പിന്റേത്`)}`

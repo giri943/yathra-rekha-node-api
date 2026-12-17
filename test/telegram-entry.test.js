@@ -56,6 +56,15 @@ api.editMessageText = async (chatId, messageId, text, extra = {}) => {
   outbox.push({ kind: 'edit', chatId, messageId, text, extra });
   screen.set(messageId, { chatId, text, markup: extra.reply_markup || null });
 };
+/** Messages tidied away, as [chatId, messageId]. */
+let deleted = [];
+api.deleteMessages = async (chatId, messageIds) => {
+  for (const id of messageIds) {
+    deleted.push([chatId, id]);
+    screen.delete(id);
+  }
+  return true;
+};
 api.answerCallbackQuery = async (id, text) => {
   outbox.push({ kind: 'answer', id, text });
 };
@@ -67,9 +76,14 @@ const OWNER = 111;
 const SON = 222;
 const OTHER = 444; // linked to a different account
 
-const say = (text, chatId = OWNER) => bot.handleUpdate({
-  message: { chat: { id: chatId, type: 'private' }, from: { first_name: 'Owner' }, text }
-});
+/** His message, with an id as Telegram gives one; returns the id. */
+const say = async (text, chatId = OWNER) => {
+  const messageId = nextMessageId++;
+  await bot.handleUpdate({
+    message: { chat: { id: chatId, type: 'private' }, message_id: messageId, from: { first_name: 'Owner' }, text }
+  });
+  return messageId;
+};
 
 const pressData = (messageId, data, chatId = OWNER) => bot.handleUpdate({
   callback_query: {
@@ -267,6 +281,13 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     await say('➕ ട്രിപ്പ്');
     await tap('കരാർ');
     await tap('ABC School');
+    // The contract's vehicle first and marked; the others below it.
+    const vehiclePrompt = lastSent();
+    assert.match(vehiclePrompt.text, /കരാറിലെ വാഹനം/);
+    const vehicleButtons = vehiclePrompt.extra.reply_markup.inline_keyboard.map((row) => row[0].text);
+    assert.deepEqual(vehicleButtons.slice(0, 2),
+      ['✅ KL-07-AB-1234 · Etios (കരാറിലെ വാഹനം)', 'KL-07-CD-5678 · Jeep']);
+    await tap('KL-07-AB-1234');
     await tap('Girish');
     await tap('ഇന്നലെ');
     assert.throws(() => findButton('കി.മീ ഇല്ലാതെ'), /No button/, 'every trip needs its km: the bill\'s trip sheet lists them');
@@ -313,6 +334,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     await say('➕ ട്രിപ്പ്');
     await tap('കരാർ');
     await tap('ABC School');
+    await tap('KL-07-AB-1234');
     await tap('Girish');
     await tap('ഇന്ന്');
     await say('600');
@@ -343,6 +365,7 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     await say('➕ ട്രിപ്പ്');
     await tap('കരാർ');
     await tap('ABC School');
+    await tap('KL-07-AB-1234');
     await tap('Girish');
     await tap('ഇന്ന്');
     await say('700');
@@ -361,6 +384,132 @@ test('Telegram: entering and finding work', { skip }, async (t) => {
     const trip = await Trip.findOne({ startKm: 700 }).lean();
     assert.equal(trip.fromPlace, 'കാക്കനാട്');
     assert.equal(trip.toPlace, 'ആലുവ');
+  });
+
+  await t.test('a contract trip run by another vehicle, changed from the summary', async () => {
+    await say('➕ ട്രിപ്പ്');
+    await tap('കരാർ');
+    await tap('ABC School');
+    await tap('KL-07-CD-5678');
+    await tap('Girish');
+    await tap('ഇന്ന്');
+    await say('300');
+    await say('320');
+    await tap('✅ കാക്കനാട്');
+    assert.match(lastSent().text, /🚗 KL-07-CD-5678/);
+    // Changed back from the summary, and straight back to it.
+    await tap('🚗 വാഹനം');
+    assert.equal((await flowOf()).step, 'vehicle');
+    await tap('KL-07-AB-1234');
+    assert.equal((await flowOf()).step, 'summary');
+    assert.match(lastSent().text, /🚗 KL-07-AB-1234/);
+    await tap('🚗 വാഹനം');
+    await tap('KL-07-CD-5678');
+    assert.match(lastSent().text, /നിരക്ക്: <b>₹1,000<\/b>/, 'the contract\'s rate whatever the vehicle');
+    await tap('സേവ് ചെയ്യുക');
+    const trip = await Trip.findOne({ startKm: 300 }).lean();
+    assert.equal(String(trip.vehicleId), String(jeep._id));
+    assert.equal(String(trip.contractId), String(contract._id));
+    assert.equal(trip.tripRate, 1000);
+    assert.equal(trip.clientName, 'ABC School');
+  });
+
+  await t.test('a savari fare from the km follows a vehicle changed from the summary', async () => {
+    await say('➕ ട്രിപ്പ്');
+    await tap('സവാരി');
+    await tap('KL-07-AB-1234');
+    await tap('Girish');
+    await tap('ഇന്ന്');
+    await say('5000');
+    await say('5012');
+    await say('Aluva');
+    await say('Kochi');
+    await say('Vehicle Swap');
+    await tap('നമ്പർ ഇല്ല');
+    assert.match(lastSent().text, /നിരക്ക്: <b>₹475<\/b>/);
+    // The jeep has no savari rates, so its fare is asked for.
+    await tap('🚗 വാഹനം');
+    await tap('KL-07-CD-5678');
+    assert.equal((await flowOf()).step, 'fare');
+    await say('600');
+    assert.match(lastSent().text, /🚗 KL-07-CD-5678/);
+    assert.match(lastSent().text, /നിരക്ക്: <b>₹600<\/b>/);
+    // A fare he typed stays when the vehicle changes again.
+    await tap('🚗 വാഹനം');
+    await tap('KL-07-AB-1234');
+    assert.equal((await flowOf()).step, 'summary');
+    assert.match(lastSent().text, /നിരക്ക്: <b>₹600<\/b>/);
+    await tap('❌ റദ്ദാക്കുക');
+    assert.equal(await flowOf(), null);
+  });
+
+  await t.test('a saved entry tidies its steps away, keeping the saved trip', async () => {
+    deleted = [];
+    const started = await say('➕ ട്രിപ്പ്');
+    const sentBefore = sent().length;
+    await tap('കരാർ');
+    await tap('ABC School');
+    await tap('KL-07-AB-1234');
+    await tap('Girish');
+    await tap('ഇന്ന്');
+    const typed = await say('800');
+    const wrong = await say('790');
+    const warning = lastSent();
+    assert.match(warning.text, /⚠️/);
+    await say('820');
+    await tap('✅ കാക്കനാട്');
+    const summaryId = findButton('സേവ് ചെയ്യുക').messageId;
+    await tap('സേവ് ചെയ്യുക');
+
+    const gone = new Set(deleted.map(([chatId, id]) => (chatId === OWNER ? id : null)));
+    for (const id of [started, typed, wrong, warning.message_id]) assert.ok(gone.has(id), `message ${id} tidied`);
+    const entryMessages = sent().slice(sentBefore).map((m) => m.message_id);
+    for (const id of entryMessages) {
+      if (id !== summaryId) assert.ok(gone.has(id), `prompt ${id} tidied`);
+    }
+    assert.ok(!gone.has(summaryId), 'the saved trip stays');
+    assert.match(shownText(summaryId), /ട്രിപ്പ് ചേർത്തു/);
+    assert.ok(await Trip.exists({ startKm: 800, endKm: 820 }));
+  });
+
+  await t.test('a cancelled entry tidies its steps away, keeping "cancelled"', async () => {
+    deleted = [];
+    const started = await say('➕ ട്രിപ്പ്');
+    const typePrompt = await tap('സവാരി');
+    const cancelled = await tap('റദ്ദാക്കുക');
+    const gone = deleted.map(([, id]) => id);
+    assert.deepEqual(gone.sort(), [started, typePrompt].sort());
+    assert.match(shownText(cancelled), /റദ്ദാക്കി/);
+    assert.equal(await flowOf(), null);
+  });
+
+  await t.test('a failed delete (older than 48 hours) leaves the entry saved', async () => {
+    const real = api.deleteMessages;
+    api.deleteMessages = async () => { throw new api.TelegramError('deleteMessages', 400, 'Bad Request: message can\'t be deleted'); };
+    try {
+      await say('➕ ചെലവ്');
+      await tap('ഇൻഷുറൻസ്');
+      await say('1500');
+      await tap('KL-07-AB-1234');
+      await tap('ഇന്ന്');
+      await tap('സേവ് ചെയ്യുക');
+      assert.ok(await Expense.exists({ amount: 1500, category: 'insurance' }));
+      assert.equal(await flowOf(), null);
+    } finally {
+      api.deleteMessages = real;
+    }
+  });
+
+  await t.test('the vehicle button on an expense summary is stale', async () => {
+    const nonce = 'deadbeef';
+    await TelegramLink.updateOne({ chatId: OWNER }, { $set: { flow: {
+      kind: 'expense', step: 'summary', nonce, promptId: 999,
+      data: { category: 'fuel', amount: 100, date: '2026-12-01' },
+      expiresAt: new Date(Date.now() + 60000)
+    } } });
+    await pressData(999, `f:${nonce}:ed:veh`);
+    assert.match(lastAnswer(), /പഴയതാണ്/);
+    await TelegramLink.updateOne({ chatId: OWNER }, { $set: { flow: null } });
   });
 
   await t.test('a vehicle without rates asks the fare; a new driver is added on the way', async () => {

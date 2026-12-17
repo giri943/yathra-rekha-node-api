@@ -98,3 +98,20 @@ test('the HTML check catches what Telegram would refuse', () => {
   assert.throws(() => checkTelegramHtml('a < b'), /Unescaped/);
   assert.throws(() => checkTelegramHtml('Tom & Jerry'), /Unescaped "&"/);
 });
+
+test('a driver\'s summary lists other numbers under the main one', () => {
+  const totals = {
+    thisMonth: { tripCount: 0, salary: 0 },
+    lastMonth: null,
+    unpaid: { salary: 0, tripCount: 0 },
+    allTime: {}
+  };
+  const today = new Date(2026, 11, 15);
+  const driver = { _id: 'd1', name: 'Manoj', phone: '9847000001', otherPhones: ['9847000002', ''] };
+  const { text } = ef.driverSummaryText(driver, totals, today);
+  assert.match(text, /Manoj<\/b> · \+91 98470 00001/);
+  assert.match(text, /\n📞 \+91 98470 00002/);
+  assert.equal((text.match(/📞/g) || []).length, 1, 'a blank number is not shown');
+  const old = ef.driverSummaryText({ _id: 'd2', name: 'Raju', phone: '9847000003' }, totals, today);
+  assert.ok(!old.text.includes('📞'), 'a driver from before other numbers');
+});
