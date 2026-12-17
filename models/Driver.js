@@ -26,4 +26,7 @@ const driverSchema = new mongoose.Schema({
   timestamps: true
 });
 
+// The drivers list, by name; without it every account's drivers were read.
+driverSchema.index({ userId: 1, name: 1 });
+
 module.exports = mongoose.model('Driver', driverSchema);

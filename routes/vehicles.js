@@ -41,12 +41,14 @@ router.get('/', auth, async (req, res) => {
   try {
     const { page, limit, offset } = pageAndLimit(req.query, 10);
     
-    const vehicles = await Vehicle.find({ userId: req.user.id })
-      .sort({ createdAt: -1 })
-      .skip(offset)
-      .limit(limit);
-      
-    const total = await Vehicle.countDocuments({ userId: req.user.id });
+    // Together, not one after the other.
+    const [vehicles, total] = await Promise.all([
+      Vehicle.find({ userId: req.user.id })
+        .sort({ createdAt: -1 })
+        .skip(offset)
+        .limit(limit),
+      Vehicle.countDocuments({ userId: req.user.id }),
+    ]);
     
     res.json({
       vehicles,

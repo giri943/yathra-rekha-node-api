@@ -35,4 +35,7 @@ const contractSchema = new mongoose.Schema({
   timestamps: true
 });
 
+// The contracts list, newest first; without it every account's were read.
+contractSchema.index({ userId: 1, createdAt: -1 });
+
 module.exports = mongoose.model('Contract', contractSchema);
