@@ -17,6 +17,7 @@ const TelegramSettings = require('../../models/TelegramSettings');
 const SalaryNotice = require('../../models/SalaryNotice');
 const Trip = require('../../models/Trip');
 const Vehicle = require('../../models/Vehicle');
+const { vehicleLabel } = require('../../utils/vehicleName');
 const Contract = require('../../models/Contract');
 const Driver = require('../../models/Driver');
 const { buildDashboard } = require('../businessSummary');
@@ -76,7 +77,7 @@ async function linkChat(code, message) {
 async function sendDocuments(userId, chats, { all = false, now = businessNow() } = {}) {
   const [vehicles, contracts] = await Promise.all([
     Vehicle.find({ userId })
-      .select('vehicleNumber insuranceExpiry taxDate testDate pollutionDate')
+      .select(DOC_FIELDS)
       .setOptions({ excludeClassification: true })
       .lean(),
     Contract.find({ userId }).select('contractName contractEndDate').lean()
@@ -102,7 +103,7 @@ async function sendDocuments(userId, chats, { all = false, now = businessNow() }
 // vehicles again. Both read the documents afresh, so a renewal made in the
 // meantime has already dropped off.
 
-const DOC_FIELDS = 'vehicleNumber insuranceExpiry taxDate testDate pollutionDate';
+const DOC_FIELDS = 'vehicleNumber shortName insuranceExpiry taxDate testDate pollutionDate';
 
 async function documentsNav(link, query, nav) {
   const chatId = query.message.chat.id;
@@ -122,7 +123,8 @@ async function documentsNav(link, query, nav) {
   await safeEditMarkup(chatId, messageId,
     fmt.vehicleDocsKeyboard(String(vehicle._id), due, { rcLookup: apiSathi.isConfigured() }));
   // The buttons don't say which vehicle: the note at the top does.
-  return due.length > 0 ? `${vehicle.vehicleNumber}` : `${vehicle.vehicleNumber}: പുതുക്കാൻ ഒന്നുമില്ല ✅`;
+  const name = vehicleLabel(vehicle);
+  return due.length > 0 ? name : `${name}: പുതുക്കാൻ ഒന്നുമില്ല ✅`;
 }
 
 // ------------------------------------------------------------------- renew
@@ -145,7 +147,7 @@ const askForDate = (chatId, vehicleNumber, field) => safeSend(
 
 async function startRenewal(link, chatId, { field, vehicleId }) {
   const vehicle = await Vehicle.findOne({ _id: vehicleId, userId: link.userId })
-    .select('vehicleNumber')
+    .select('vehicleNumber shortName')
     .setOptions({ excludeClassification: true })
     .lean();
   if (!vehicle) return 'ഈ വാഹനം ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
@@ -162,7 +164,7 @@ async function startRenewal(link, chatId, { field, vehicleId }) {
       }
     }
   });
-  await askForDate(chatId, vehicle.vehicleNumber, field);
+  await askForDate(chatId, vehicleLabel(vehicle), field);
   return null;
 }
 
@@ -175,7 +177,7 @@ async function renewalReply(link, chatId, text) {
 
   const pending = link.pending;
   const vehicle = await Vehicle.findOne({ _id: pending.vehicleId, userId: link.userId })
-    .select('vehicleNumber')
+    .select('vehicleNumber shortName')
     .setOptions({ excludeClassification: true })
     .lean();
   if (!vehicle) {
@@ -191,7 +193,7 @@ async function renewalReply(link, chatId, text) {
   }
 
   await TelegramLink.updateOne({ _id: link._id }, { $set: { 'pending.date': parsed.date } });
-  return safeSend(chatId, fmt.renewConfirmText(vehicle.vehicleNumber, pending.field, parsed.date), {
+  return safeSend(chatId, fmt.renewConfirmText(vehicleLabel(vehicle), pending.field, parsed.date), {
     reply_markup: fmt.renewConfirmKeyboard(pending.nonce)
   });
 }
@@ -215,7 +217,7 @@ async function answerRenewal(link, query, { action, nonce }) {
   }
 
   const vehicle = await Vehicle.findOne({ _id: pending.vehicleId, userId: link.userId })
-    .select('vehicleNumber')
+    .select('vehicleNumber shortName')
     .setOptions({ excludeClassification: true })
     .lean();
   if (!vehicle) {
@@ -227,7 +229,7 @@ async function answerRenewal(link, query, { action, nonce }) {
   if (action === 'change' || !pending.date) {
     await TelegramLink.updateOne({ _id: link._id }, { $set: { 'pending.date': null } });
     await safeEdit(chatId, messageId, '✏️ ശരി, ശരിയായ തീയതി ഒന്നുകൂടി അയച്ചോളൂ.');
-    await askForDate(chatId, vehicle.vehicleNumber, pending.field);
+    await askForDate(chatId, vehicleLabel(vehicle), pending.field);
     return null;
   }
 
@@ -248,7 +250,7 @@ async function answerRenewal(link, query, { action, nonce }) {
     { $set: { [pending.field]: value } }
   );
 
-  const done = fmt.renewDoneText(vehicle.vehicleNumber, pending.field, value, fmt.chatName(query.from));
+  const done = fmt.renewDoneText(vehicleLabel(vehicle), pending.field, value, fmt.chatName(query.from));
   await safeEdit(chatId, messageId, done);
   const others = (await chatsOf(link.userId)).filter((c) => c.chatId !== chatId);
   if (others.length > 0) await sendToChats(others, done);
@@ -267,12 +269,12 @@ async function pendingSalary(userId, now = businessNow()) {
     tripDate: { $lte: endOfToday }
   })
     .select('tripType clientName driverId driverName driverSalary tripDate distance vehicleId')
-    .populate({ path: 'vehicleId', select: 'vehicleNumber', options: { excludeClassification: true } })
+    .populate({ path: 'vehicleId', select: 'vehicleNumber shortName', options: { excludeClassification: true } })
     .lean();
 
   return fmt.groupByDriver(trips.map((trip) => ({
     ...trip,
-    vehicleNumber: trip.vehicleId?.vehicleNumber || null
+    vehicleNumber: trip.vehicleId ? vehicleLabel(trip.vehicleId) || null : null
   })));
 }
 
