@@ -17,6 +17,7 @@ const {
   shortDate, dayWord, dayWordFull
 } = require('./format');
 const { businessNow } = require('../../utils/clock');
+const { vehicleLabel: vehicleName } = require('../../utils/vehicleName');
 
 const CATEGORIES = {
   fuel: 'ഇന്ധനം',
@@ -156,7 +157,11 @@ const NO_CONTRACTS = 'ഇപ്പോൾ നടക്കുന്ന കരാ�
 const noContractsPrompt = (nonce) => prompt(nonce, NO_CONTRACTS,
   [[button('🚕 സവാരി ആയി ചേർക്കുക', flowData(nonce, 'type', 's'))]]);
 
-const vehicleLabel = (v) => `${v.vehicleNumber}${v.model ? ` · ${v.model}` : ''}`;
+/// On a choice button: his own short name and the number ("P1 · KL 07 B 1003"),
+/// or the number and model for a vehicle without one.
+const vehicleLabel = (v) => (v.shortName
+  ? vehicleName(v)
+  : `${v.vehicleNumber}${v.model ? ` · ${v.model}` : ''}`);
 
 /**
  * Which vehicle. [forExpense]: an expense, not a trip. [allowNone]: may be
@@ -477,7 +482,7 @@ function tripListLine(trip, n, { owedMark = false, today = businessNow() } = {})
 
 function expenseListLine(expense, n, today = businessNow()) {
   const vehicle = expense.vehicleId?.vehicleNumber
-    ? escapeHtml(expense.vehicleId.vehicleNumber)
+    ? escapeHtml(vehicleName(expense.vehicleId))
     : 'ഒരു വാഹനത്തിനുമല്ല';
   return `<b>${n}.</b> ${CATEGORY_ICONS[expense.category] || ''} ${CATEGORIES[expense.category] || ''} → <b>${money(expense.amount)}</b>\n` +
     `${dayWord(new Date(expense.expenseDate), today)} · ${vehicle}`;
@@ -595,7 +600,7 @@ function tripDetails(trip, { driverPhone = null } = {}) {
     hint(dayWordFull(new Date(trip.tripDate), businessNow())),
     '',
     quote([
-      `🚗 ${escapeHtml(trip.vehicleId?.vehicleNumber || 'വാഹനം കാണുന്നില്ല')}`,
+      `🚗 ${escapeHtml((trip.vehicleId && vehicleName(trip.vehicleId)) || 'വാഹനം കാണുന്നില്ല')}`,
       `👤 ${escapeHtml(trip.clientName)}${trip.clientMobile ? ` · ${phoneText(trip.clientMobile)}` : ''}`,
       `🧑‍✈️ ${escapeHtml(trip.driverName)}${driverPhone ? ` · ${phoneText(driverPhone)}` : ''}`,
       trip.fromPlace || trip.toPlace
@@ -633,7 +638,7 @@ function expenseDetails(expense) {
     hint(dayWordFull(new Date(expense.expenseDate), businessNow())),
     '',
     quote([
-      `🚗 ${expense.vehicleId?.vehicleNumber ? escapeHtml(expense.vehicleId.vehicleNumber) : 'ഒരു വാഹനത്തിനുമല്ല'}`,
+      `🚗 ${expense.vehicleId?.vehicleNumber ? escapeHtml(vehicleName(expense.vehicleId)) : 'ഒരു വാഹനത്തിനുമല്ല'}`,
       expense.quantity ? `⛽ ${km(expense.quantity)} ലിറ്റർ (ലിറ്ററിന് ${money(expense.amount / expense.quantity)})` : null,
       expense.odometer ? `🔢 മീറ്റർ: ${km(expense.odometer)} കി.മീ` : null,
       expense.notes ? `📝 ${escapeHtml(expense.notes)}` : null

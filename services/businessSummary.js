@@ -247,9 +247,9 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
         },
         { $group: { _id: '$vehicleId', amount: { $sum: '$amount' } } }
       ]),
-      // Number and model only: no vehicle-type lookup after this one.
+      // Names only: no vehicle-type lookup after this one.
       Vehicle.find({ userId })
-        .select('vehicleNumber model')
+        .select('vehicleNumber shortName model')
         .setOptions({ excludeClassification: true })
     ]);
 
@@ -279,6 +279,7 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
         return {
           vehicleId: id,
           vehicleNumber: vehicle?.vehicleNumber || '—',
+          shortName: vehicle?.shortName || null,
           model: vehicle?.model || '',
           tripCount: trips?.tripCount || 0,
           revenue,
@@ -335,7 +336,7 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
     perClient(rangeStart, rangeEnd),
     perVehicle(rangeStart, rangeEnd),
     Vehicle.find({ userId })
-      .select('vehicleNumber insuranceExpiry taxDate testDate pollutionDate')
+      .select('vehicleNumber shortName insuranceExpiry taxDate testDate pollutionDate')
       .setOptions({ excludeClassification: true }),
     Driver.find({ userId }).select('name phone otherPhones'),
     Trip.exists({ userId })
@@ -391,6 +392,7 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
         expiringDocuments.push({
           vehicleId: vehicle._id,
           vehicleNumber: vehicle.vehicleNumber,
+          shortName: vehicle.shortName || null,
           documentType: label,
           date,
           daysLeft,

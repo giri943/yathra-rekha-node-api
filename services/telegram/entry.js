@@ -22,6 +22,7 @@ const TelegramLink = require('../../models/TelegramLink');
 const Trip = require('../../models/Trip');
 const Expense = require('../../models/Expense');
 const Vehicle = require('../../models/Vehicle');
+const { vehicleLabel } = require('../../utils/vehicleName');
 const Contract = require('../../models/Contract');
 const Driver = require('../../models/Driver');
 const { contractBillPdf } = require('../contractBillPdf');
@@ -44,7 +45,7 @@ const { BUSINESS_COSTS } = rules;
 
 const TRIP_POPULATE = [
   { path: 'contractId', select: 'contractName' },
-  { path: 'vehicleId', select: 'vehicleNumber', options: { excludeClassification: true } }
+  { path: 'vehicleId', select: 'vehicleNumber shortName', options: { excludeClassification: true } }
 ];
 
 // ---------------------------------------------------------------- state
@@ -115,7 +116,7 @@ async function closePrompt(chatId, flow, text) {
 // ----------------------------------------------------------------- lookups
 
 const vehiclesOf = (userId) => Vehicle.find({ userId })
-  .select('vehicleNumber model')
+  .select('vehicleNumber shortName model')
   .setOptions({ excludeClassification: true })
   .sort({ createdAt: -1 })
   .lean();
@@ -236,7 +237,7 @@ async function tripView(link, data) {
     contract,
     driver,
     rates,
-    vehicleNumber: vehicle?.vehicleNumber || '?',
+    vehicleNumber: vehicle ? vehicleLabel(vehicle) : '?',
     contractName: contract?.contractName || null,
     driverName: driver?.name || '?',
     date: dayFrom(data.date),
@@ -251,7 +252,7 @@ async function summaryOf(link) {
   }
   const vehicle = data.vehicleId ? await findOwned(Vehicle, link.userId, data.vehicleId) : null;
   return ef.expenseSummary(nonce, data, {
-    vehicleNumber: vehicle?.vehicleNumber || null,
+    vehicleNumber: vehicle ? vehicleLabel(vehicle) : null,
     shares: await sharesOf(link, data),
     date: dayFrom(data.date)
   }, today());
@@ -261,7 +262,7 @@ async function summaryOf(link) {
 async function sharesOf(link, data) {
   if (!Array.isArray(data.shared) || data.shared.length < 2) return null;
   const vehicles = await Vehicle.find({ _id: { $in: data.shared }, userId: link.userId })
-    .select('vehicleNumber')
+    .select('vehicleNumber shortName')
     .setOptions({ excludeClassification: true })
     .lean();
   const byId = new Map(vehicles.map((v) => [String(v._id), v]));
@@ -270,7 +271,7 @@ async function sharesOf(link, data) {
   return ef.splitShares(data.amount, data.quantity || null, ids.length).map((share, i) => ({
     ...share,
     vehicleId: ids[i],
-    vehicleNumber: byId.get(ids[i]).vehicleNumber
+    vehicleNumber: vehicleLabel(byId.get(ids[i]))
   }));
 }
 
@@ -610,7 +611,7 @@ async function handleFlowButton(link, query, { nonce, action, arg }) {
       const vehicle = await findOwned(Vehicle, link.userId, arg);
       if (!vehicle) return 'ഈ വാഹനം ഇപ്പോൾ ആപ്പിൽ കാണുന്നില്ല';
       data.vehicleId = String(vehicle._id);
-      await record('🚗 വാഹനം', vehicle.vehicleNumber);
+      await record('🚗 വാഹനം', vehicleLabel(vehicle));
       if (flow.kind !== 'trip') return goTo(link, chatId, 'date');
       if (!data.editingVehicle) return goTo(link, chatId, 'driver');
       // Changed from the summary: a savari fare worked out from the km
@@ -636,7 +637,7 @@ async function handleFlowButton(link, query, { nonce, action, arg }) {
       const chosen = vehicles.filter((v) => (data.shared || []).includes(String(v._id)));
       if (chosen.length < 2) return 'കുറഞ്ഞത് 2 വാഹനങ്ങൾ തിരഞ്ഞെടുക്കൂ';
       data.shared = chosen.map((v) => String(v._id));
-      await record('🛢️ വീതിക്കുന്നത്', chosen.map((v) => v.vehicleNumber).join(', '));
+      await record('🛢️ വീതിക്കുന്നത്', chosen.map((v) => vehicleLabel(v)).join(', '));
       return goTo(link, chatId, 'date');
     }
     case 'driver:drv': {
@@ -926,7 +927,7 @@ async function recentPage(link, what, page) {
     return ef.recentTrips(trips.slice(0, ef.PAGE), page, trips.length > ef.PAGE);
   }
   const expenses = await Expense.find({ userId: link.userId })
-    .populate({ path: 'vehicleId', select: 'vehicleNumber', options: { excludeClassification: true } })
+    .populate({ path: 'vehicleId', select: 'vehicleNumber shortName', options: { excludeClassification: true } })
     .sort({ expenseDate: -1, createdAt: -1 })
     .skip(skip)
     .limit(ef.PAGE + 1)
@@ -979,7 +980,7 @@ async function sendSearch(link, chatId, query) {
         { vehicleId: { $in: vehicleIds } },
         ...(categories.length ? [{ category: { $in: categories } }] : [])
       ]
-    }).populate({ path: 'vehicleId', select: 'vehicleNumber', options: { excludeClassification: true } })
+    }).populate({ path: 'vehicleId', select: 'vehicleNumber shortName', options: { excludeClassification: true } })
       .sort({ expenseDate: -1, createdAt: -1 }).limit(5).lean()
   ]);
 
@@ -1002,7 +1003,7 @@ async function open(link, query, { what, id }) {
     return null;
   }
   const expense = await Expense.findOne({ _id: id, userId: link.userId })
-    .populate({ path: 'vehicleId', select: 'vehicleNumber', options: { excludeClassification: true } })
+    .populate({ path: 'vehicleId', select: 'vehicleNumber shortName', options: { excludeClassification: true } })
     .lean();
   if (!expense) return ef.GONE_EXPENSE;
   const { text, keyboard } = ef.expenseDetails(expense);
@@ -1144,10 +1145,10 @@ async function expenseMonth(userId, year, month) {
 
   const vehicleIds = byVehicle.map((v) => v._id).filter(Boolean);
   const vehicles = await Vehicle.find({ _id: { $in: vehicleIds }, userId })
-    .select('vehicleNumber')
+    .select('vehicleNumber shortName')
     .setOptions({ excludeClassification: true })
     .lean();
-  const numbers = new Map(vehicles.map((v) => [String(v._id), v.vehicleNumber]));
+  const numbers = new Map(vehicles.map((v) => [String(v._id), vehicleLabel(v)]));
 
   return {
     year,

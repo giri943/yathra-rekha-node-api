@@ -13,6 +13,7 @@ const {
   escapeHtml, money, MONTHS, monthYear, quote, items, hint, shortDate, plateTail
 } = require('./format');
 const { businessNow } = require('../../utils/clock');
+const { vehicleLabel } = require('../../utils/vehicleName');
 
 const ID = /^[a-f0-9]{24}$/;
 
@@ -25,7 +26,7 @@ const rows = (buttons, perRow) => {
 const ym = (year, month) => `${year}${String(month).padStart(2, '0')}`;
 const km = (value) => Math.round(Number(value) || 0).toLocaleString('en-IN');
 const rupees1 = (value) => `₹${(Math.round(value * 10) / 10).toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
-const vehicleName = (v) => (v.vehicleNumber ? escapeHtml(v.vehicleNumber) : 'നീക്കം ചെയ്ത വാഹനം');
+const vehicleName = (v) => (v.vehicleNumber ? escapeHtml(vehicleLabel(v)) : 'നീക്കം ചെയ്ത വാഹനം');
 
 function profitLine(amount, { bold = true } = {}) {
   const b = (s) => (bold ? `<b>${s}</b>` : s);
@@ -95,7 +96,7 @@ function vehiclesText(report) {
     text: lines.join('\n'),
     keyboard: {
       inline_keyboard: [
-        ...rows(shown.filter((v) => v.vehicleNumber).map((v) => button(`🚙 ${plateTail(v.vehicleNumber)}`, `vv:${v.vehicleId}:${period}`)), 2),
+        ...rows(shown.filter((v) => v.vehicleNumber).map((v) => button(`🚙 ${v.shortName || plateTail(v.vehicleNumber)}`, `vv:${v.vehicleId}:${period}`)), 2),
         ...(nav.length ? [nav] : [])
       ]
     }
@@ -116,7 +117,8 @@ function vehicleText(report, v, { rcLookup = false } = {}) {
     c.other ? `📦 മറ്റുള്ളവ: ${money(c.other)}` : null
   ].filter(Boolean);
   const lines = [
-    `🚙 <b>${vehicleName(v)}</b>${v.model ? ` · ${escapeHtml(v.model)}` : ''}`,
+    // The short name stands in for the model, as in the app.
+    `🚙 <b>${vehicleName(v)}</b>${v.model && !v.shortName ? ` · ${escapeHtml(v.model)}` : ''}`,
     hint(monthTitle(report)),
     '',
     `💵 <b>വരവ്</b> · ${money(v.revenue)}`,

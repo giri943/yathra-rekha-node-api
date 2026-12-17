@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { toShortKey, tidyShortName, SHORT_NAME_MAX } = require('../utils/vehicleName');
 // Registered here because every find below populates it.
 require('./VehicleClassification');
 
@@ -28,6 +29,21 @@ const vehicleSchema = new mongoose.Schema({
   /// account had registered a number.
   numberKey: {
     type: String,
+  },
+
+  /// The owner's own name for the vehicle ("P1"), shown before the number in
+  /// the app and the bot. Optional; unique per owner like the number.
+  shortName: {
+    type: String,
+    default: null,
+    maxlength: SHORT_NAME_MAX,
+    set: tidyShortName,
+  },
+
+  /// Set from shortName by the hooks below; never written directly.
+  shortNameKey: {
+    type: String,
+    default: null,
   },
   model: {
     type: String,
@@ -91,14 +107,33 @@ vehicleSchema.index(
   { unique: true, partialFilterExpression: { numberKey: { $type: 'string' } } }
 );
 
+/// Partial for the same reason: most vehicles have no short name (null).
+vehicleSchema.index(
+  { userId: 1, shortNameKey: 1 },
+  { unique: true, partialFilterExpression: { shortNameKey: { $type: 'string' } } }
+);
+
+const shortKeyOf = (shortName) => {
+  const key = toShortKey(shortName);
+  return key ? key : null;
+};
+
 vehicleSchema.pre('validate', function() {
   if (this.vehicleNumber != null) this.numberKey = toNumberKey(this.vehicleNumber);
+  this.shortNameKey = shortKeyOf(this.shortName);
 });
 
 vehicleSchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], function() {
   const update = this.getUpdate() || {};
   const vehicleNumber = update.vehicleNumber ?? update.$set?.vehicleNumber;
   if (vehicleNumber != null) this.set('numberKey', toNumberKey(vehicleNumber));
+  // Only when the update names it: an older app build that knows nothing of
+  // short names leaves the vehicle's one alone.
+  const hasShortName = 'shortName' in update || (update.$set && 'shortName' in update.$set);
+  if (hasShortName) {
+    const shortName = 'shortName' in update ? update.shortName : update.$set.shortName;
+    this.set('shortNameKey', shortKeyOf(tidyShortName(shortName)));
+  }
 });
 
 /// Automatically populate classification when querying vehicles.
@@ -109,5 +144,6 @@ vehicleSchema.pre(/^find/, function() {
 });
 
 vehicleSchema.statics.toNumberKey = toNumberKey;
+vehicleSchema.statics.toShortKey = toShortKey;
 
 module.exports = mongoose.model('Vehicle', vehicleSchema);

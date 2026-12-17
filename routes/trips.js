@@ -20,14 +20,14 @@ const KM_REQUIRED = 'തുടങ്ങിയതും തീർന്നതു�
 const KM_ORDER = 'തീർന്ന കി.മീ തുടങ്ങിയ കി.മീ-യേക്കാൾ കൂടുതലാവണം.';
 
 /**
- * A listed trip's or contract's vehicle, by number and model. The app reads
+ * A listed trip's or contract's vehicle, by number, short name and model. The app reads
  * only the number from it (rates and type come from the vehicles list), so
  * the vehicle's type is not looked up: that lookup was one more database
  * round trip after the vehicles one, on every page of trips.
  */
 const VEHICLE_NUMBER = {
   path: 'vehicleId',
-  select: 'vehicleNumber model',
+  select: 'vehicleNumber shortName model',
   options: { excludeClassification: true },
 };
 
@@ -469,7 +469,7 @@ router.put('/:id', auth, async (req, res) => {
       // Validators on, so an edit can't save a discount over 100%.
       { new: true, runValidators: true }
     ).populate('contractId', 'contractName rate averageDistance')
-     .populate('vehicleId', 'vehicleNumber model');
+     .populate('vehicleId', 'vehicleNumber shortName model');
     
     if (!trip) {
       return res.status(404).json({ message: 'Trip not found' });
@@ -499,7 +499,7 @@ router.get('/contract/:contractId', auth, async (req, res) => {
     const contract = await Contract.findOne({ 
       _id: req.params.contractId, 
       userId: req.user.id 
-    }).populate('vehicleId', 'vehicleNumber model');
+    }).populate('vehicleId', 'vehicleNumber shortName model');
     
     if (!contract) {
       return res.status(404).json({ message: 'Contract not found' });
