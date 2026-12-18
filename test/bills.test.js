@@ -12,24 +12,46 @@ const PDFDocument = require('pdfkit');
 const { buildContractBill } = require('../services/contractBill');
 const { buildSavariBill, fareLines } = require('../services/savariBill');
 const { buildDriverStatement, statementTotals } = require('../services/driverStatement');
-const { pdfFilename, periodName, contentDisposition } = require('../services/pdf/kit');
+const {
+  pdfFilename, periodName, contentDisposition, figureRuns, initialOf, MISSING_GLYPHS
+} = require('../services/pdf/kit');
 
 /**
  * Lays out a PDF with [draw] and returns every text written, page by page,
- * and whether each page is turned sideways.
+ * and whether each page is turned sideways. A line set in two fonts
+ * (figures and words) is written in pieces: each piece is recorded, and the
+ * whole line too. [images] counts the pictures on each page; [figureTexts]
+ * is everything written in the figure font.
  */
 function record(draw) {
   const doc = new PDFDocument({ margin: 50, size: 'A4' });
   const pages = [[]];
+  const images = [0];
   const landscape = [false];
+  const figureTexts = [];
+  let current = 0;
   const text = doc.text.bind(doc);
   doc.text = (value, ...rest) => {
-    pages[pages.length - 1].push(String(value));
+    pages[current].push(String(value));
+    if (/NotoSansMalayalam/.test(doc._font?.name || '')) figureTexts.push(String(value));
     return text(value, ...rest);
+  };
+  doc.on('text-run', (value) => pages[current].push(value));
+  const image = doc.image.bind(doc);
+  doc.image = (...args) => {
+    images[current] += 1;
+    return image(...args);
+  };
+  const switchToPage = doc.switchToPage.bind(doc);
+  doc.switchToPage = (n) => {
+    current = n;
+    return switchToPage(n);
   };
   const addPage = doc.addPage.bind(doc);
   doc.addPage = (...args) => {
     pages.push([]);
+    images.push(0);
+    current = pages.length - 1;
     const added = addPage(...args);
     landscape.push(doc.page.width > doc.page.height);
     // Still A4 (595 × 842 pt) either way round, with the same margins.
@@ -39,7 +61,7 @@ function record(draw) {
   };
   const result = draw(doc);
   doc.end();
-  return { pages, landscape, all: pages.flat(), result };
+  return { pages, landscape, images, figureTexts, all: pages.flat(), result };
 }
 
 const owner = { name: 'Gopalan Travels', phone: '9447012345' };
@@ -71,16 +93,19 @@ test('contract bill: the bill, then the trip sheet on its own page', () => {
   assert.deepEqual(landscape, [false, true], 'the bill upright, the wider trip sheet sideways');
 
   const [bill, sheet] = pages;
-  assert.ok(bill.includes('BILL'));
+  assert.ok(bill.includes('Bill'));
   assert.ok(bill.includes('₹3,000'));
-  assert.ok(!bill.includes('TRIP SHEET'));
+  assert.ok(bill.includes('Amount due') && bill.includes('Total amount due'), 'the amount at the top and in the card');
+  assert.ok(bill.includes('3 × ₹1,000'), 'every trip at the contract rate');
+  assert.ok(bill.includes('Thu') && bill.includes('Day'), 'the weekday of each trip');
+  assert.ok(!bill.includes('Trip sheet'));
   assert.ok(!bill.includes('Distance') && !bill.includes('Total distance'), 'distance lives on the trip sheet only');
   assert.ok(!bill.some((t) => / km$/.test(t)), 'no km figures on the bill');
 
-  assert.equal(sheet[0], 'TRIP SHEET');
+  assert.ok(sheet.includes('Trip sheet'));
   assert.ok(sheet.includes('ABC School'));
   assert.ok(sheet.includes('01/11/2026 – 30/11/2026'), 'the month it is for');
-  for (const heading of ['Driver', 'From', 'To', 'Start km', 'End km', 'Distance']) assert.ok(sheet.includes(heading));
+  for (const heading of ['Driver', 'From', 'To', 'Start km', 'End km', 'Distance (km)']) assert.ok(sheet.includes(heading));
   assert.ok(sheet.includes('Raju'), 'the driver of each trip');
   for (const place of ['ആലുവ', 'കളമശ്ശേരി', 'Aluva', 'Edappally']) {
     assert.ok(sheet.includes(place), `from/to "${place}" as typed, in either language`);
@@ -89,12 +114,13 @@ test('contract bill: the bill, then the trip sheet on its own page', () => {
   assert.ok(sheet.includes('12,000') && sheet.includes('12,026') && sheet.includes('12,046'));
   assert.ok(sheet.filter((t) => t === '—').length >= 4, 'no driver and no readings show a dash');
   assert.ok(sheet.includes('46 km'), 'total distance');
+  assert.ok(sheet.includes('3 trips') && sheet.includes('46'), 'the shaded total row');
   assert.ok(!sheet.some((t) => t.includes('₹')), 'no money on the trip sheet');
 });
 
 test('contract bill: Malayalam trip sheet; no sheet when there were no trips', () => {
   const ml = record((doc) => buildContractBill(doc, { contract, trips: contractTrips, owner, lang: 'ml' }));
-  assert.equal(ml.pages[1][0], 'ട്രിപ്പ് ഷീറ്റ്');
+  assert.ok(ml.pages[1].includes('ട്രിപ്പ് ഷീറ്റ്'));
   assert.ok(ml.pages[1].includes('തുടങ്ങിയ കി.മീ'));
   assert.ok(ml.pages[1].includes('ഡ്രൈവർ'));
   assert.ok(ml.pages[1].includes('എവിടെ നിന്ന്') && ml.pages[1].includes('എവിടേക്ക്'));
@@ -112,9 +138,14 @@ test('contract bill: a long month continues the table on the next page', () => {
   const { pages, landscape, result } = record((doc) => buildContractBill(doc, { contract, trips: many, owner, lang: 'en' }));
   assert.equal(result.tripCount, 45);
   assert.ok(pages.length >= 4, 'bill and sheet each run over a page');
-  const sheetStart = pages.findIndex((p) => p[0] === 'TRIP SHEET');
+  const sheetStart = pages.findIndex((p) => p.includes('Trip sheet'));
   assert.ok(sheetStart > 0);
   assert.ok(pages[sheetStart + 1].includes('Start km'), 'the header repeats on the next page');
+  assert.ok(pages[sheetStart + 1].includes('Trip sheet'), 'with a slim band saying what it is');
+  assert.ok(pages[1].includes('Date') && pages[1].includes('Bill'), 'a bill page that continues has its headings and band');
+  const last = pages[sheetStart - 1];
+  assert.ok(last.includes('Total amount due') && last.includes('44') && last.includes('45'),
+    'the last two trips go over with the totals, never the totals alone');
   assert.ok(landscape.slice(0, sheetStart).every((l) => !l), 'every bill page upright');
   assert.ok(landscape.slice(sheetStart).every(Boolean), 'every trip sheet page sideways');
 });
@@ -161,8 +192,8 @@ test('savari bill: meter readings, the fare worked out, the total', () => {
   const { pages, all, result } = record((doc) => buildSavariBill(doc, { trip, owner, lang: 'en' }));
   assert.equal(pages.length, 1);
   assert.equal(result.total, 440);
-  for (const text of ['BILL', 'Kunjumon', 'Phone: 9895011111', '12/11/2026', 'KL-07-AB-1234, Etios',
-    'FROM', 'Aluva', 'TO', 'നെടുമ്പാശ്ശേരി',
+  for (const text of ['Bill', 'Kunjumon', 'Phone 9895011111', '12/11/2026, Thu', 'KL-07-AB-1234', 'Etios',
+    'From', 'Aluva', 'To', 'നെടുമ്പാശ്ശേരി',
     'Start km', '5,000', 'End km', '5,017', '17 km',
     'First 5 km', '₹200', 'Next 12 km × ₹20', '₹240', 'Total amount', '₹440']) {
     assert.ok(all.includes(text), `shows "${text}"`);
@@ -184,7 +215,7 @@ test('savari bill: the base distance the trip was charged on', () => {
 test('savari bill: a discount shows the full fare, the cut and what was paid', () => {
   const trip = { ...savari, fareBeforeDiscount: 440, discountPercent: 10, tripRate: 396 };
   const { all } = record((doc) => buildSavariBill(doc, { trip, owner, lang: 'ml' }));
-  for (const text of ['ബിൽ', 'കിഴിവ് (10%)', '- ₹44', '₹396', 'ആദ്യത്തെ 5 കി.മീ']) {
+  for (const text of ['ബിൽ', 'കിഴിവ് (10%)', '– ₹44', '₹396', 'ആദ്യത്തെ 5 കി.മീ']) {
     assert.ok(all.includes(text), `shows "${text}"`);
   }
   assert.ok(!all.includes('എവിടെ നിന്ന്'), 'a trip saved before from/to existed has no empty row');
@@ -218,8 +249,8 @@ test('driver statement: every trip, salary only, paid and balance', () => {
   }));
   assert.equal(pages.length, 1);
   assert.deepEqual(result, { tripCount: 2, salary: 360, paid: 250, balance: 110, distance: 43 });
-  for (const text of ['ശമ്പള കണക്ക്', 'Girish', 'നവംബർ 2026', 'ABC School\nകരാർ', 'Kunjumon\nസവാരി',
-    '₹250', '₹110', 'കൊടുത്തു', 'ബാക്കി', '₹360', '43 കി.മീ']) {
+  for (const text of ['ശമ്പള കണക്ക്', 'Girish', 'നവംബർ 2026', 'ABC School', 'കരാർ', 'Kunjumon', 'സവാരി',
+    '₹250', '₹110', 'കൊടുത്തു', 'ബാക്കി', '₹360', 'ദൂരം (കി.മീ)', '43', 'ആകെ 2 ട്രിപ്പ്']) {
     assert.ok(all.includes(text), `shows "${text}"`);
   }
   assert.ok(!all.includes('₹1,000') && !all.includes('₹440'), 'the fares stay private');
@@ -229,7 +260,7 @@ test('driver statement: English, and a month without trips', () => {
   const en = record((doc) => buildDriverStatement(doc, {
     driver: { name: 'Girish' }, trips: driverTrips, owner, year: 2026, month: 11, lang: 'en'
   }));
-  for (const text of ['SALARY STATEMENT', 'November 2026', 'Paid', 'Due', 'Balance due']) {
+  for (const text of ['Salary statement', 'November 2026', 'Paid', 'Due', 'Balance due']) {
     assert.ok(en.all.includes(text), `shows "${text}"`);
   }
   const empty = record((doc) => buildDriverStatement(doc, {
@@ -237,6 +268,131 @@ test('driver statement: English, and a month without trips', () => {
   }));
   assert.ok(empty.all.includes('No trips this month'));
   assert.deepEqual(statementTotals([]), { tripCount: 0, salary: 0, paid: 0, balance: 0, distance: 0 });
+});
+
+// ------------------------------------------------- the look, every bill
+
+// A month of school runs: twelve trips, one vehicle.
+const month = Array.from({ length: 12 }, (_, i) => ({
+  tripDate: new Date(2026, 10, 3 + i), startKm: 12000 + i * 40, endKm: 12030 + i * 40, distance: 30, tripRate: 1000,
+  driverName: 'Raju', fromPlace: 'ആലുവ', toPlace: 'കാക്കനാട്', vehicleId: { vehicleNumber: 'KL-07-AB-1234' }
+}));
+const statementMonth = month.map((t, i) => ({
+  ...t, tripType: i % 3 ? 'contract' : 'savari', clientName: 'ABC School', driverSalary: 250,
+  driverSalaryPaid: i < 8, salaryPaidAt: i < 8 ? new Date(2026, 10, 15) : undefined
+}));
+const owner12 = { name: 'സോമൻ പി', phone: '9447012345' };
+const everyBill = (lang) => [
+  record((doc) => buildContractBill(doc, {
+    contract, trips: month, owner: owner12, lang, startDate: new Date(2026, 10, 1), endDate: new Date(2026, 10, 30)
+  })),
+  record((doc) => buildSavariBill(doc, {
+    trip: { ...savari, fromPlace: 'Aluva', toPlace: 'Nedumbassery', fareBeforeDiscount: 440, discountPercent: 10, tripRate: 396 },
+    owner: owner12, lang
+  })),
+  record((doc) => buildDriverStatement(doc, {
+    driver: { name: 'Girish', phone: '9895000000' }, trips: statementMonth, owner: owner12, year: 2026, month: 11, lang
+  })),
+];
+
+test('a twelve-trip month: one page for the bill, one for the sheet, one for the salary', () => {
+  for (const lang of ['ml', 'en']) {
+    const [bill, receipt, statement] = everyBill(lang);
+    assert.equal(bill.pages.length, 2, `${lang}: the bill on one page, its trip sheet on one more`);
+    assert.deepEqual(bill.landscape, [false, true]);
+    assert.equal(receipt.pages.length, 1, `${lang}: the savari bill, footer and all, on one page`);
+    assert.equal(statement.pages.length, 1, `${lang}: the salary statement, totals included, on one page`);
+  }
+});
+
+test('footer: page x / y, the date made, and the app on every page', () => {
+  const [bill, receipt, statement] = everyBill('en');
+  assert.ok(bill.pages[0].includes('Page 1 / 2') && bill.pages[1].includes('Page 2 / 2'));
+  assert.ok(!receipt.all.some((t) => /^Page /.test(t)), 'one page: no page number');
+  for (const doc of [bill, receipt, statement]) {
+    doc.pages.forEach((page, i) => {
+      assert.ok(page.includes('Made with Yathra Rekha'), `page ${i + 1} names the app`);
+      assert.ok(page.some((t) => t.startsWith('Generated on ')), `page ${i + 1} says when it was made`);
+      assert.equal(doc.images[i], 1, `page ${i + 1} has the app icon`);
+    });
+  }
+  const [mlBill] = everyBill('ml');
+  assert.ok(mlBill.pages.every((p) => p.includes('യാത്ര രേഖ ആപ്പിൽ തയ്യാറാക്കിയത്') && p.some((t) => /^പേജ് \d+ \/ 2$/.test(t))));
+  assert.ok(mlBill.pages[0].includes('പേജ് 1 / 2'));
+
+  const long = record((doc) => buildDriverStatement(doc, {
+    driver: { name: 'Girish' }, trips: [...statementMonth, ...statementMonth, ...statementMonth], owner, year: 2026, month: 11, lang: 'en'
+  }));
+  assert.equal(long.pages.length, 2);
+  assert.ok(long.pages[1].includes('Page 2 / 2'));
+  assert.ok(long.pages[1].includes('Salary statement, November 2026'), 'the slim band on the next page');
+  assert.ok(long.pages[1].includes('Date') && long.pages[1].includes('Status'), 'the headings again');
+});
+
+test('band: who it is from, with the first letter as a badge', () => {
+  const [bill] = everyBill('ml');
+  assert.ok(bill.pages[0].includes('സോമൻ പി') && bill.pages[0].includes('ഫോൺ 9447012345'));
+  assert.ok(bill.pages[0].includes('സോ'), 'a whole Malayalam letter, not half of one');
+  assert.equal(initialOf('soman p'), 'S');
+  assert.equal(initialOf('  '), '');
+});
+
+test('one vehicle is said once; several get a column', () => {
+  const [bill] = everyBill('en');
+  const once = (page) => page.filter((t) => t === 'KL-07-AB-1234').length;
+  assert.equal(once(bill.pages[0]), 1, 'in the strip only, not on every row');
+  assert.ok(!bill.pages[1].includes('Vehicle') || once(bill.pages[1]) === 1);
+  assert.equal(once(bill.pages[1]), 1);
+
+  const mixed = month.map((t, i) => (i === 4 ? { ...t, vehicleId: { vehicleNumber: 'KL-07-CD-5678' } } : t));
+  const two = record((doc) => buildContractBill(doc, { contract, trips: mixed, owner, lang: 'en' }));
+  assert.equal(once(two.pages[0]), 11, 'a column, a row each');
+  assert.ok(two.pages[0].includes('KL-07-CD-5678') && two.pages[0].includes('Vehicle'));
+  assert.ok(two.pages[1].includes('KL-07-CD-5678'), 'on the trip sheet too');
+
+  const [, , statement] = everyBill('en');
+  assert.equal(once(statement.all), 1, 'the statement says it once, beside the driver');
+});
+
+test('driver statement: paid with the day it was paid, or due', () => {
+  const [, , statement] = everyBill('en');
+  assert.equal(statement.all.filter((t) => t === 'Paid 15/11').length, 8);
+  assert.equal(statement.all.filter((t) => t === 'Due').length, 4);
+  assert.ok(statement.all.includes('₹2,000') && statement.all.includes('₹1,000'), 'paid and balance tiles');
+});
+
+test('figures and words: one line in two fonts, the figure font never given a letter', () => {
+  const runs = (text) => figureRuns(text).map((r) => [r.text, r.figure]);
+  assert.deepEqual(runs('₹21,600'), [['₹21,600', true]]);
+  assert.deepEqual(runs('ഫോൺ 98470 12345'), [['ഫോൺ ', false], ['98470', true], [' ', false], ['12345', true]]);
+  assert.deepEqual(runs('22 കി.മീ'), [['22', true], [' കി.മീ', false]], 'the dot in കി.മീ stays with the word');
+  assert.deepEqual(runs('01/11/2026 – 30/11/2026'), [['01/11/2026', true], [' – ', false], ['30/11/2026', true]]);
+  assert.deepEqual(runs('കിഴിവ് (10%)'), [['കിഴിവ് (', false], ['10%', true], [')', false]]);
+  assert.deepEqual(runs('₹742.50'), [['₹742.50', true]]);
+  assert.deepEqual(runs(''), []);
+
+  for (const lang of ['ml', 'en']) {
+    for (const doc of everyBill(lang)) {
+      assert.ok(doc.figureTexts.length > 10, 'amounts, dates and readings use the figure font');
+      for (const t of doc.figureTexts) assert.match(t, /^[₹\d,.:/%]+$/, `only figures in the figure font: "${t}"`);
+    }
+  }
+});
+
+test('no character the font cannot draw', () => {
+  for (const lang of ['ml', 'en']) {
+    for (const doc of everyBill(lang)) {
+      const bad = doc.all.filter((t) => MISSING_GLYPHS.test(t));
+      assert.deepEqual(bad, [], 'no → · ✓ − № (they print as empty boxes)');
+    }
+  }
+});
+
+test('money: whole rupees without decimals, otherwise two places', () => {
+  const { all } = record((doc) => buildSavariBill(doc, {
+    trip: { ...savari, fareBeforeDiscount: 825, discountPercent: 10, tripRate: 742.5, fixedRateUsed: null }, owner, lang: 'en'
+  }));
+  assert.ok(all.includes('₹742.50') && all.includes('₹825') && all.includes('– ₹82.50'));
 });
 
 // ------------------------------------------------------------- over HTTP
