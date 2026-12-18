@@ -4,10 +4,15 @@ const router = express.Router();
 const Vehicle = require('../models/Vehicle');
 const auth = require('../middleware/auth');
 const { SHORT_NAME_MAX, tidyShortName } = require('../utils/vehicleName');
+const mongoose = require('mongoose');
+const { businessNow } = require('../utils/clock');
+const { tripTotals, expenseTotals, withExpenses } = require('../services/businessSummary');
+const { vehicleFuel } = require('../services/vehicleReport');
 
 const DUPLICATE_NUMBER = 'ഈ നമ്പറിൽ ഒരു വാഹനം ഇതിനകം ഉണ്ട്';
 const BAD_RATE = 'നിരക്ക് ശരിയായ സംഖ്യയായി നൽകുക';
 const DUPLICATE_SHORT_NAME = 'ഈ ചുരുക്കപ്പേര് മറ്റൊരു വാഹനത്തിന് ഉണ്ട്. വേറൊന്ന് നൽകുക.';
+const VEHICLE_NOT_FOUND = 'വാഹനം കണ്ടെത്തിയില്ല';
 const LONG_SHORT_NAME = `ചുരുക്കപ്പേര് ${SHORT_NAME_MAX} അക്ഷരത്തിൽ കൂടരുത്`;
 
 /**
@@ -263,6 +268,42 @@ router.post('/:id/rc-refresh', auth, async (req, res) => {
     });
   } catch (error) {
     rcFailed(res, error);
+  }
+});
+
+// One vehicle's month for its page in the app: the dashboard's figures
+// (trips, takings, driver pay, costs by kind, profit) for this vehicle alone,
+// and its km and fuel as the Telegram vehicle report gives them.
+// ?year=&month= (1-12); the month running now when absent or not a month.
+router.get('/:id/month', auth, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: VEHICLE_NOT_FOUND });
+    }
+    const owned = await Vehicle.exists({ _id: req.params.id, userId: req.user.id });
+    if (!owned) return res.status(404).json({ message: VEHICLE_NOT_FOUND });
+
+    const now = businessNow();
+    const askedYear = parseInt(req.query.year, 10);
+    const askedMonth = parseInt(req.query.month, 10);
+    const valid = askedYear >= 2000 && askedYear <= 2100 && askedMonth >= 1 && askedMonth <= 12;
+    const year = valid ? askedYear : now.getFullYear();
+    const month = valid ? askedMonth : now.getMonth() + 1;
+    const from = new Date(year, month - 1, 1, 0, 0, 0, 0);
+    const to = new Date(year, month, 0, 23, 59, 59, 999);
+    // Aggregations don't cast: the id as an ObjectId.
+    const vehicleId = new mongoose.Types.ObjectId(req.params.id);
+    const userId = req.user.id;
+
+    const [trips, expenses, fuel] = await Promise.all([
+      tripTotals({ userId, vehicleId, tripDate: { $gte: from, $lte: to } }),
+      expenseTotals({ userId, vehicleId, expenseDate: { $gte: from, $lte: to } }),
+      vehicleFuel(userId, vehicleId, year, month, { now })
+    ]);
+    const { isCurrent, ...fuelFigures } = fuel;
+    res.json({ year, month, isCurrent, totals: withExpenses(trips, expenses), fuel: fuelFigures });
+  } catch (error) {
+    serverError(res, error, req);
   }
 });
 
