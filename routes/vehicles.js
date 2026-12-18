@@ -176,7 +176,7 @@ router.put('/:id', auth, async (req, res) => {
         ...rates,
         ...shortName,
       },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     ).populate('classificationId');
 
     if (!vehicle) {

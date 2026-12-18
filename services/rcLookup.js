@@ -449,7 +449,7 @@ async function refreshVehicle({ userId, vehicleId, source, force = false }, opti
   if (applied) {
     const $set = {};
     for (const { field, to } of compared.changes) $set[field] = to;
-    saved = await Vehicle.findOneAndUpdate({ _id: vehicle._id, userId }, { $set }, { new: true })
+    saved = await Vehicle.findOneAndUpdate({ _id: vehicle._id, userId }, { $set }, { returnDocument: 'after' })
       .populate('classificationId');
   }
   return {
