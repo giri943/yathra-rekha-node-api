@@ -4,6 +4,10 @@ const Trip = require('../models/Trip');
 const User = require('../models/User');
 const { pdfKit, pdfBuffer, formatDate, monthName } = require('./pdf/kit');
 
+const pad = (n) => String(n).padStart(2, '0');
+/** "15/11": the day a salary was paid, short enough for its chip. */
+const dayMonth = (date) => `${pad(new Date(date).getDate())}/${pad(new Date(date).getMonth() + 1)}`;
+
 
 /// The statement's labels. It goes to the driver, so it is in the language
 /// the driver reads, chosen when it is made.
@@ -32,9 +36,13 @@ const LABELS = {
     km: 'കി.മീ',
     noTrips: 'ഈ മാസം ട്രിപ്പുകൾ ഇല്ല',
     generated: 'തയ്യാറാക്കിയത്',
+    balanceDue: 'ബാക്കി കൊടുക്കാനുള്ളത്',
+    tripsTitle: 'ട്രിപ്പുകൾ',
+    distanceKm: 'ദൂരം (കി.മീ)',
+    tripCount: (n) => `ആകെ ${n} ട്രിപ്പ്`,
   },
   en: {
-    title: 'SALARY STATEMENT',
+    title: 'Salary statement',
     driver: 'Driver',
     period: 'Month',
     phone: 'Phone',
@@ -57,6 +65,10 @@ const LABELS = {
     km: 'km',
     noTrips: 'No trips this month',
     generated: 'Generated on',
+    balanceDue: 'Balance due',
+    tripsTitle: 'Trips',
+    distanceKm: 'Distance (km)',
+    tripCount: (n) => `${n} trips`,
   },
 };
 
@@ -91,53 +103,59 @@ function statementTotals(trips) {
  */
 function buildDriverStatement(doc, { driver, trips, owner, year, month, lang = 'ml' }) {
   const L = LABELS[lang] || LABELS.en;
-  const kit = pdfKit(doc, { lang, kmLabel: L.km });
-  const { money, km } = kit;
+  const kit = pdfKit(doc, { lang, kmLabel: L.km, owner });
+  const { money } = kit;
+  const when = monthName(year, month, lang);
+  // One vehicle is said once, beside the driver; a column only for several.
+  const vehicles = [...new Set(trips.map((t) => t.vehicleId?.vehicleNumber).filter(Boolean))];
+  const manyVehicles = vehicles.length > 1;
 
-  let y = kit.header(L.title, owner, L.phone);
-  y = kit.pairs(
-    [{
-      label: L.driver,
-      value: driver.name,
-      size: 14,
-      note: driver.phone ? `${L.phone}: ${driver.phone}` : null,
-    }],
-    [{ label: L.period, value: monthName(year, month, lang) }],
-    y
-  ) + 24;
+  let y = kit.band(L.title, when, [driver.name, when].filter(Boolean).join(' • '));
+  y = kit.lead({
+    label: L.driver,
+    value: driver.name,
+    note: driver.phone ? `${L.phone} ${driver.phone}` : null,
+    aside: vehicles.length === 1 ? { label: L.vehicle, value: vehicles[0] } : null,
+  }, null, y) + 16;
 
-  y = kit.table(
+  const totals = statementTotals(trips);
+  y = kit.tiles([
+    { label: L.totalSalary, value: money(totals.salary) },
+    { label: L.paidTotal, value: money(totals.paid), color: '#067647' },
+    { label: L.balanceDue, value: money(totals.balance), navy: true },
+  ], y);
+  y = kit.section(L.tripsTitle, y + 20);
+
+  kit.table(
     [
-      { key: 'no', title: L.no, width: 32 },
-      { key: 'date', title: L.date, width: 76 },
-      { key: 'trip', title: L.trip, width: 118 },
-      { key: 'vehicle', title: L.vehicle, width: 94 },
-      { key: 'distance', title: L.distance, width: 56, align: 'right' },
-      { key: 'salary', title: L.salary, width: 54, align: 'right' },
-      { key: 'status', title: L.status, width: null },
-    ],
+      { key: 'no', title: L.no, width: 28, mixed: true },
+      { key: 'date', title: L.date, width: 76, mixed: true },
+      { key: 'trip', title: L.trip, width: null },
+      manyVehicles ? { key: 'vehicle', title: L.vehicle, width: 84 } : null,
+      { key: 'distance', title: L.distanceKm, width: 58, align: 'right', mixed: true },
+      { key: 'salary', title: L.salary, width: 66, align: 'right', mixed: true },
+      { key: 'status', title: L.status, width: 104 },
+    ].filter(Boolean),
     trips.map((trip, index) => ({
       no: String(index + 1),
       date: formatDate(trip.tripDate),
-      trip: `${trip.clientName || '—'}\n${trip.tripType === 'contract' ? L.contract : L.savari}`,
+      trip: { text: trip.clientName || '—', tag: trip.tripType === 'contract' ? L.contract : L.savari },
       vehicle: trip.vehicleId?.vehicleNumber || '—',
-      distance: trip.distance ? km(trip.distance) : '—',
+      distance: trip.distance ? kit.number(trip.distance) : '—',
       salary: money(trip.driverSalary),
-      status: trip.driverSalaryPaid ? L.paid : L.due,
+      status: trip.driverSalaryPaid
+        ? { text: trip.salaryPaidAt ? `${L.paid} ${dayMonth(trip.salaryPaidAt)}` : L.paid, pill: 'paid' }
+        : { text: L.due, pill: 'due' },
     })),
     y,
-    { empty: L.noTrips }
+    {
+      empty: L.noTrips,
+      total: trips.length
+        ? { trip: L.tripCount(totals.tripCount), distance: kit.number(totals.distance), salary: money(totals.salary) }
+        : null,
+    }
   );
-
-  const totals = statementTotals(trips);
-  y = kit.totals([
-    { label: L.trips, value: String(totals.tripCount) },
-    { label: L.totalDistance, value: km(totals.distance) },
-    { label: L.totalSalary, value: money(totals.salary) },
-    { label: L.paidTotal, value: money(totals.paid) },
-    { label: L.balance, value: money(totals.balance), strong: true },
-  ], y);
-  kit.footer(null, L.generated, y);
+  kit.finish();
 
   return totals;
 }
@@ -152,7 +170,7 @@ async function driverStatementPdf({ userId, driverId, year, month, lang = 'ml' }
   const { start, end } = monthSpan(year, month);
   const [trips, owner] = await Promise.all([
     Trip.find({ userId, driverId: driver._id, tripDate: { $gte: start, $lte: end } })
-      .select('tripDate tripType clientName distance driverSalary driverSalaryPaid vehicleId')
+      .select('tripDate tripType clientName distance driverSalary driverSalaryPaid salaryPaidAt vehicleId')
       .populate('vehicleId', 'vehicleNumber')
       .sort({ tripDate: 1 })
       .lean(),

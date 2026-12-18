@@ -27,9 +27,10 @@ const LABELS = {
     km: 'കി.മീ',
     thanks: 'നന്ദി, വീണ്ടും കാണാം',
     generated: 'തയ്യാറാക്കിയത്',
+    amountDue: 'ആകെ തുക',
   },
   en: {
-    title: 'BILL',
+    title: 'Bill',
     billedTo: 'Billed to',
     date: 'Date',
     vehicle: 'Vehicle',
@@ -50,6 +51,7 @@ const LABELS = {
     km: 'km',
     thanks: 'Thank you for travelling with us',
     generated: 'Generated on',
+    amountDue: 'Total amount',
   },
 };
 
@@ -95,48 +97,43 @@ function fareLines(trip, fullFare) {
  */
 function buildSavariBill(doc, { trip, owner, lang = 'en' }) {
   const L = LABELS[lang] || LABELS.en;
-  const kit = pdfKit(doc, { lang, kmLabel: L.km });
+  const kit = pdfKit(doc, { lang, kmLabel: L.km, owner });
   const { money, km } = kit;
-
   const vehicle = trip.vehicleId;
-  const vehicleText = vehicle?.vehicleNumber
-    // Gayathri has no "·": a comma reads the same.
-    ? [vehicle.vehicleNumber, vehicle.model].filter(Boolean).join(', ')
-    : null;
 
-  let y = kit.header(L.title, owner, L.phone);
-  y = kit.pairs(
-    [{
-      label: L.billedTo,
-      value: trip.clientName || '—',
-      size: 14,
-      note: trip.clientMobile ? `${L.phone}: ${trip.clientMobile}` : null,
-    }],
-    [
-      { label: L.date, value: formatDate(trip.tripDate) },
-      vehicleText ? { label: L.vehicle, value: vehicleText } : null,
-    ],
-    y
-  ) + 16;
-  // Trips saved before from and to existed have neither: leave the row out.
-  if (trip.fromPlace || trip.toPlace) {
-    y = kit.pairs(
-      [{ label: L.from, value: trip.fromPlace || '—' }],
-      [{ label: L.to, value: trip.toPlace || '—' }],
-      y
-    ) + 16;
-  }
-  y += 8;
-
-  // The meter readings first: what the passenger checks the fare against.
   const charged = trip.tripRate || 0;
   const discounted = isNumber(trip.discountPercent) && trip.discountPercent > 0 && isNumber(trip.fareBeforeDiscount);
   const fullFare = discounted ? trip.fareBeforeDiscount : charged;
-  const rows = [];
-  if (isNumber(trip.startKm)) rows.push({ item: L.startKm, amount: kit.number(trip.startKm), _muted: true });
-  if (isNumber(trip.endKm)) rows.push({ item: L.endKm, amount: kit.number(trip.endKm), _muted: true });
-  if (isNumber(trip.distance)) rows.push({ item: L.distance, amount: km(trip.distance), _muted: true });
 
+  const when = `${formatDate(trip.tripDate)}, ${kit.weekday(trip.tripDate)}`;
+  let y = kit.band(L.title, when, [trip.clientName, formatDate(trip.tripDate)].filter(Boolean).join(' • '));
+  y = kit.lead({
+    label: L.billedTo,
+    value: trip.clientName || '—',
+    note: trip.clientMobile ? `${L.phone} ${trip.clientMobile}` : null,
+  }, { label: L.amountDue, value: money(charged) }, y) + 18;
+
+  // From ○ to ●, and the vehicle. Trips saved before from and to existed
+  // have neither: the card then shows the vehicle alone.
+  y = kit.route({
+    fromLabel: L.from,
+    from: trip.fromPlace,
+    toLabel: L.to,
+    to: trip.toPlace,
+    vehicleLabel: L.vehicle,
+    vehicle: vehicle?.vehicleNumber,
+    model: vehicle?.model,
+  }, y) + 14;
+
+  // The meter readings: what the passenger checks the fare against. Tiles
+  // of their own, not rows under "amount".
+  y = kit.tiles([
+    isNumber(trip.startKm) ? { label: L.startKm, value: kit.number(trip.startKm) } : null,
+    isNumber(trip.endKm) ? { label: L.endKm, value: kit.number(trip.endKm) } : null,
+    isNumber(trip.distance) ? { label: L.distance, value: km(trip.distance) } : null,
+  ], y);
+
+  const rows = [];
   const breakdown = fareLines(trip, fullFare);
   if (breakdown) {
     rows.push({ item: L.baseFare(baseKmOf(trip)), amount: money(breakdown.fixed) });
@@ -150,23 +147,26 @@ function buildSavariBill(doc, { trip, owner, lang = 'en' }) {
     rows.push({ item: L.fare, amount: money(fullFare) });
   }
 
+  y = kit.section(L.fare, y + 20);
   y = kit.table(
     [
-      { key: 'item', title: L.item, width: 330 },
-      { key: 'amount', title: L.amount, width: null, align: 'right' },
+      { key: 'item', title: L.item, width: 330, mixed: true },
+      { key: 'amount', title: L.amount, width: null, align: 'right', mixed: true },
     ],
     rows,
-    y
+    y,
+    { head: false }
   );
 
   const lines = [];
   if (discounted) {
     lines.push({ label: L.subtotal, value: money(fullFare) });
-    lines.push({ label: L.discount(trip.discountPercent), value: `- ${money(fullFare - charged)}` });
+    // "–", not "−": Gayathri has no minus sign.
+    lines.push({ label: L.discount(trip.discountPercent), value: `– ${money(fullFare - charged)}`, color: '#067647' });
   }
-  lines.push({ label: L.total, value: money(charged), strong: true });
-  y = kit.totals(lines, y);
-  kit.footer(L.thanks, L.generated, y);
+  y = kit.totals(lines, { label: L.total, value: money(charged) }, y);
+  kit.thanks(L.thanks, y);
+  kit.finish();
 
   return { total: charged };
 }
