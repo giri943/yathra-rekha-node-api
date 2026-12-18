@@ -5,6 +5,88 @@ const Expense = require('../models/Expense');
 const { businessNow, asOfCovering } = require('../utils/clock');
 const { normaliseName } = require('../utils/names');
 
+// Trip totals for the trips matching [match] (userId and a date range, and
+// a vehicle for the vehicle page), split by trip type.
+async function tripTotals(match) {
+  const rows = await Trip.aggregate([
+    { $match: match },
+    {
+      $group: {
+        _id: '$tripType',
+        tripCount: { $sum: 1 },
+        revenue: { $sum: '$tripRate' },
+        driverSalary: { $sum: '$driverSalary' },
+        distance: { $sum: { $ifNull: ['$distance', 0] } }
+      }
+    }
+  ]);
+
+  const totals = {
+    tripCount: 0,
+    revenue: 0,
+    driverSalary: 0,
+    distance: 0,
+    contractTripCount: 0,
+    contractRevenue: 0,
+    savariTripCount: 0,
+    savariRevenue: 0
+  };
+
+  for (const row of rows) {
+    totals.tripCount += row.tripCount;
+    totals.revenue += row.revenue;
+    totals.driverSalary += row.driverSalary;
+    totals.distance += row.distance;
+
+    if (row._id === 'contract') {
+      totals.contractTripCount = row.tripCount;
+      totals.contractRevenue = row.revenue;
+    } else if (row._id === 'savari') {
+      totals.savariTripCount = row.tripCount;
+      totals.savariRevenue = row.revenue;
+    }
+  }
+
+  totals.profit = totals.revenue - totals.driverSalary;
+  return totals;
+}
+
+// Standalone costs matching [match], totalled and split by category.
+async function expenseTotals(match) {
+  const rows = await Expense.aggregate([
+    { $match: match },
+    {
+      $group: {
+        _id: '$category',
+        amount: { $sum: '$amount' },
+        count: { $sum: 1 }
+      }
+    },
+    { $sort: { amount: -1 } }
+  ]);
+
+  return {
+    total: rows.reduce((sum, row) => sum + row.amount, 0),
+    count: rows.reduce((sum, row) => sum + row.count, 0),
+    byCategory: rows.map((row) => ({
+      category: row._id,
+      amount: row.amount,
+      count: row.count
+    }))
+  };
+}
+
+// Fold standalone costs into a period so "profit" means revenue minus
+// everything the business actually spent, not just driver salary.
+const withExpenses = (totals, expenses) => ({
+  ...totals,
+  otherExpense: expenses.total,
+  otherExpenseCount: expenses.count,
+  expenseByCategory: expenses.byCategory,
+  totalExpense: totals.driverSalary + expenses.total,
+  profit: totals.revenue - totals.driverSalary - expenses.total
+});
+
 // Business dashboard: revenue, expense and profit for a given month, plus
 // today's figures and anything needing attention.
 //
@@ -43,49 +125,7 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
   const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
 
   // Sums revenue/expense/profit over a date range, split by trip type.
-  const summarise = async (from, to) => {
-    const rows = await Trip.aggregate([
-      { $match: { userId, tripDate: { $gte: from, $lte: to } } },
-      {
-        $group: {
-          _id: '$tripType',
-          tripCount: { $sum: 1 },
-          revenue: { $sum: '$tripRate' },
-          driverSalary: { $sum: '$driverSalary' },
-          distance: { $sum: { $ifNull: ['$distance', 0] } }
-        }
-      }
-    ]);
-
-    const totals = {
-      tripCount: 0,
-      revenue: 0,
-      driverSalary: 0,
-      distance: 0,
-      contractTripCount: 0,
-      contractRevenue: 0,
-      savariTripCount: 0,
-      savariRevenue: 0
-    };
-
-    for (const row of rows) {
-      totals.tripCount += row.tripCount;
-      totals.revenue += row.revenue;
-      totals.driverSalary += row.driverSalary;
-      totals.distance += row.distance;
-
-      if (row._id === 'contract') {
-        totals.contractTripCount = row.tripCount;
-        totals.contractRevenue = row.revenue;
-      } else if (row._id === 'savari') {
-        totals.savariTripCount = row.tripCount;
-        totals.savariRevenue = row.revenue;
-      }
-    }
-
-    totals.profit = totals.revenue - totals.driverSalary;
-    return totals;
-  };
+  const summarise = (from, to) => tripTotals({ userId, tripDate: { $gte: from, $lte: to } });
 
   // Driver salary recorded but not yet handed over — money still owed.
   //
@@ -151,29 +191,7 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
   // Standalone costs — fuel, repairs, parts, tax — totalled and split by
   // category. Driver salary lives on the trip, so it is counted separately
   // and added in when computing true profit.
-  const otherExpenses = async (from, to) => {
-    const rows = await Expense.aggregate([
-      { $match: { userId, expenseDate: { $gte: from, $lte: to } } },
-      {
-        $group: {
-          _id: '$category',
-          amount: { $sum: '$amount' },
-          count: { $sum: 1 }
-        }
-      },
-      { $sort: { amount: -1 } }
-    ]);
-
-    return {
-      total: rows.reduce((sum, row) => sum + row.amount, 0),
-      count: rows.reduce((sum, row) => sum + row.count, 0),
-      byCategory: rows.map((row) => ({
-        category: row._id,
-        amount: row.amount,
-        count: row.count
-      }))
-    };
-  };
+  const otherExpenses = (from, to) => expenseTotals({ userId, expenseDate: { $gte: from, $lte: to } });
 
   // Revenue per client, so the owner can see which customers are actually
   // worth keeping — a question the app previously could not answer at all.
@@ -342,17 +360,6 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
     Trip.exists({ userId })
   ]);
 
-  // Fold standalone costs into each period so "profit" means revenue minus
-  // everything the business actually spent, not just driver salary.
-  const withExpenses = (totals, expenses) => ({
-    ...totals,
-    otherExpense: expenses.total,
-    otherExpenseCount: expenses.count,
-    expenseByCategory: expenses.byCategory,
-    totalExpense: totals.driverSalary + expenses.total,
-    profit: totals.revenue - totals.driverSalary - expenses.total
-  });
-
   // Attach phone numbers so the owner can ring a driver straight from the
   // amount owed: by id, or by name for trips saved before driver ids. No
   // number when the driver has since been deleted.
@@ -429,4 +436,4 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
   };
 }
 
-module.exports = { buildDashboard };
+module.exports = { buildDashboard, tripTotals, expenseTotals, withExpenses };
