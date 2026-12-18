@@ -8,6 +8,24 @@ const { checkTelegramHtml } = require('./telegramHtml');
 
 const at = (y, m, d) => new Date(y, m - 1, d, 10, 0);
 
+test('savari summary: the fare is shown on the vehicle\'s own base distance', () => {
+  const math = require('../services/tripMath');
+  const summaryFor = (rates, endKm) => {
+    const draft = { type: 'savari', startKm: 1000, endKm, clientName: 'Fathima', fare: null };
+    draft.fare = math.savariFare(endKm - 1000, rates.fixedRateFor5Km, rates.perKmRate, rates.baseKm);
+    const view = { rates, money: math.tripMoney(draft, { rates }), vehicleNumber: 'KL-07', driverName: 'Girish', date: at(2026, 12, 18) };
+    return ef.tripSummary('n1', draft, view, at(2026, 12, 18)).text;
+  };
+  const tenKm = { fixedRateFor5Km: 800, perKmRate: 35, baseKm: 10, operationalCostPerKm: 0 };
+  const long = summaryFor(tenKm, 1018);
+  assert.match(long, /നിരക്ക്: <b>₹1,080<\/b>/);
+  assert.match(long, /ആദ്യ 10 കി\.മീ ₹800 \+ 8 കി\.മീ × ₹35/);
+  checkTelegramHtml(long);
+  assert.match(summaryFor(tenKm, 1008), /ആദ്യ 10 കി\.മീ ₹800(?! \+)/);
+  const fiveKm = { fixedRateFor5Km: 600, perKmRate: 35, baseKm: 5, operationalCostPerKm: 0 };
+  assert.match(summaryFor(fiveKm, 1018), /ആദ്യ 5 കി\.മീ ₹600 \+ 13 കി\.മീ × ₹35/);
+});
+
 test('numbers as people type them', () => {
   assert.equal(ef.parseNumber('12345'), 12345);
   assert.equal(ef.parseNumber('12,345'), 12345);

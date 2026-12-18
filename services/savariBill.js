@@ -53,8 +53,12 @@ const LABELS = {
   },
 };
 
-/** A savari fare covers this many km (tripMath.BASE_KM, the app's formula). */
+/**
+ * The km the trip's base fare covered: as stored with it, else 5 (trips
+ * from before vehicles had their own base distance; tripMath.BASE_KM).
+ */
 const BASE_KM = 5;
+const baseKmOf = (trip) => (isNumber(trip.baseKmUsed) && trip.baseKmUsed > 0 ? trip.baseKmUsed : BASE_KM);
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
 
@@ -135,7 +139,7 @@ function buildSavariBill(doc, { trip, owner, lang = 'en' }) {
 
   const breakdown = fareLines(trip, fullFare);
   if (breakdown) {
-    rows.push({ item: L.baseFare(BASE_KM), amount: money(breakdown.fixed) });
+    rows.push({ item: L.baseFare(baseKmOf(trip)), amount: money(breakdown.fixed) });
     if (breakdown.extraKm > 0) {
       rows.push({
         item: L.extraKm(kit.number(breakdown.extraKm), money(breakdown.perKm)),

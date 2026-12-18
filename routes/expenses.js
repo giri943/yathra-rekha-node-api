@@ -1,6 +1,6 @@
 const express = require('express');
 const {
-  serverError, pageAndLimit, withoutProtected, foreignReference
+  serverError, pageAndLimit, withoutProtected, clientRequestIdOf, foreignReference
 } = require('../utils/requestGuards');
 const router = express.Router();
 const Expense = require('../models/Expense');
@@ -8,6 +8,7 @@ const Vehicle = require('../models/Vehicle');
 const auth = require('../middleware/auth');
 const { queryFrom, containsRegex, vehicleIdsMatching } = require('../utils/search');
 const rules = require('../services/expenseRules');
+const { keepForUndo } = require('../services/undo');
 
 // List expenses, newest first, optionally scoped to a month or a vehicle.
 router.get('/', auth, async (req, res) => {
@@ -86,12 +87,21 @@ router.post('/', auth, async (req, res) => {
     // Ids are the server's to give.
     delete data.splitGroup;
 
+    // Sent again (saved offline, or the answer to the first attempt never
+    // arrived): the expense already saved is the answer.
+    const clientRequestId = clientRequestIdOf(req.body);
+    delete data.clientRequestId;
+
     // Fuel bought in a can for several vehicles: one expense per vehicle,
     // equal shares (services/expenseRules.js). Answers with the first share
     // and how many there are.
     const shareIds = data.shareVehicleIds;
     delete data.shareVehicleIds;
     if (Array.isArray(shareIds)) {
+      if (clientRequestId) {
+        const already = await alreadySaved(req.user.id, clientRequestId);
+        if (already) return res.status(200).json(already);
+      }
       if (data.category !== 'fuel') return res.status(400).json({ message: rules.SHARE_FUEL_ONLY });
       const result = await rules.saveSharedFuel({
         userId: req.user.id,
@@ -99,7 +109,8 @@ router.post('/', auth, async (req, res) => {
         quantity: data.quantity,
         expenseDate: data.expenseDate,
         vehicleIds: shareIds,
-        notes: data.notes
+        notes: data.notes,
+        clientRequestId
       });
       if (result.error) return res.status(400).json({ message: result.error });
       const first = await Expense.findById(result.expenses[0]._id)
@@ -111,22 +122,54 @@ router.post('/', auth, async (req, res) => {
     // expense is simply recorded against no particular vehicle.
     if (!data.vehicleId) delete data.vehicleId;
     const ruleError = rules.vehicleRuleError(data.category, data.vehicleId);
-    if (ruleError) return res.status(400).json({ message: ruleError });
 
-    const foreign = await foreignReference(req.user.id, [[Vehicle, data.vehicleId]]);
+    // Sent before, and the vehicle his: looked up together, in one round trip.
+    const [already, foreign] = await Promise.all([
+      clientRequestId ? alreadySaved(req.user.id, clientRequestId) : null,
+      ruleError ? null : foreignReference(req.user.id, [[Vehicle, data.vehicleId]]),
+    ]);
+    if (already) return res.status(200).json(already);
+    if (ruleError) return res.status(400).json({ message: ruleError });
     if (foreign) return res.status(400).json({ message: foreign });
 
-    const expense = new Expense(data);
-    const saved = await expense.save();
+    if (clientRequestId) data.clientRequestId = clientRequestId;
+    let saved;
+    try {
+      saved = await new Expense(data).save();
+    } catch (error) {
+      // The same app id saved by a request running alongside this one.
+      if (error.code === 11000 && clientRequestId) {
+        const again = await alreadySaved(req.user.id, clientRequestId);
+        if (again) return res.status(200).json(again);
+      }
+      throw error;
+    }
 
-    const populated = await Expense.findById(saved._id)
-      .populate('vehicleId', 'vehicleNumber shortName model');
-
-    res.status(201).json(populated);
+    // Filled in without reading the expense back, and without the vehicle's
+    // type: each was one more round trip to the database.
+    await saved.populate({
+      path: 'vehicleId',
+      select: 'vehicleNumber shortName model',
+      options: { excludeClassification: true },
+    });
+    res.status(201).json(saved);
   } catch (error) {
     res.status(400).json({ message: error.message });
   }
 });
+
+/**
+ * The expense this account already saved under [clientRequestId], as a save
+ * answers it (a shared can: its first share, and how many shares), or null.
+ */
+async function alreadySaved(userId, clientRequestId) {
+  const expense = await Expense.findOne({ userId, clientRequestId })
+    .populate('vehicleId', 'vehicleNumber shortName model').lean();
+  if (!expense) return null;
+  if (!expense.splitGroup) return expense;
+  const sharedBetween = await Expense.countDocuments({ userId, splitGroup: expense.splitGroup });
+  return { ...expense, sharedBetween };
+}
 
 router.put('/:id', auth, async (req, res) => {
   try {
@@ -134,6 +177,7 @@ router.put('/:id', auth, async (req, res) => {
     // account (and $set/$unset keys reached MongoDB as operators).
     const data = withoutProtected(req.body);
     delete data.splitGroup;
+    delete data.clientRequestId;
     delete data.shareVehicleIds;
     // Only a vehicleId that was sent changes the vehicle: an edit leaving it
     // out used to clear it.
@@ -177,8 +221,19 @@ router.delete('/:id', auth, async (req, res) => {
     if (!expense) {
       return res.status(404).json({ message: 'ചെലവ് കണ്ടെത്തിയില്ല' });
     }
-    const result = await Expense.deleteMany(rules.sameExpense(expense, req.user.id));
-    res.json({ message: 'ചെലവ് നീക്കം ചെയ്തു', deleted: result.deletedCount });
+    // Every share of the purchase, kept for a day for the app's undo, then
+    // exactly those deleted.
+    const docs = await Expense.find(rules.sameExpense(expense, req.user.id)).lean();
+    const result = await Expense.deleteMany({
+      _id: { $in: docs.map((doc) => doc._id) },
+      userId: req.user.id
+    });
+    const undoId = await keepForUndo(req.user.id, 'expense', docs);
+    res.json({
+      message: 'ചെലവ് നീക്കം ചെയ്തു',
+      deleted: result.deletedCount,
+      ...(undoId ? { undoId } : {})
+    });
   } catch (error) {
     serverError(res, error, req);
   }
