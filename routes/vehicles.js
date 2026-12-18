@@ -275,6 +275,9 @@ router.post('/:id/rc-refresh', auth, async (req, res) => {
 // (trips, takings, driver pay, costs by kind, profit) for this vehicle alone,
 // and its km and fuel as the Telegram vehicle report gives them.
 // ?year=&month= (1-12); the month running now when absent or not a month.
+// ?day= (1-31): that one day of the month, as the dashboard takes it; fuel
+// is then null, since fuel per km only means something over a month.
+// Anything else for day is the whole month.
 router.get('/:id/month', auth, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
@@ -289,8 +292,12 @@ router.get('/:id/month', auth, async (req, res) => {
     const valid = askedYear >= 2000 && askedYear <= 2100 && askedMonth >= 1 && askedMonth <= 12;
     const year = valid ? askedYear : now.getFullYear();
     const month = valid ? askedMonth : now.getMonth() + 1;
-    const from = new Date(year, month - 1, 1, 0, 0, 0, 0);
-    const to = new Date(year, month, 0, 23, 59, 59, 999);
+    const lastDay = new Date(year, month, 0).getDate();
+    const askedDay = parseInt(req.query.day, 10);
+    const day = askedDay >= 1 && askedDay <= lastDay ? askedDay : null;
+    const from = new Date(year, month - 1, day || 1, 0, 0, 0, 0);
+    const to = new Date(year, month - 1, day || lastDay, 23, 59, 59, 999);
+    const isCurrent = year === now.getFullYear() && month === now.getMonth() + 1;
     // Aggregations don't cast: the id as an ObjectId.
     const vehicleId = new mongoose.Types.ObjectId(req.params.id);
     const userId = req.user.id;
@@ -298,10 +305,12 @@ router.get('/:id/month', auth, async (req, res) => {
     const [trips, expenses, fuel] = await Promise.all([
       tripTotals({ userId, vehicleId, tripDate: { $gte: from, $lte: to } }),
       expenseTotals({ userId, vehicleId, expenseDate: { $gte: from, $lte: to } }),
-      vehicleFuel(userId, vehicleId, year, month, { now })
+      day ? null : vehicleFuel(userId, vehicleId, year, month, { now })
     ]);
-    const { isCurrent, ...fuelFigures } = fuel;
-    res.json({ year, month, isCurrent, totals: withExpenses(trips, expenses), fuel: fuelFigures });
+    // isCurrent is said once, beside the month.
+    const fuelFigures = fuel ? { ...fuel } : null;
+    if (fuelFigures) delete fuelFigures.isCurrent;
+    res.json({ year, month, day, isCurrent, totals: withExpenses(trips, expenses), fuel: fuelFigures });
   } catch (error) {
     serverError(res, error, req);
   }

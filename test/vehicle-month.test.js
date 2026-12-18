@@ -143,6 +143,40 @@ test('HTTP: a vehicle\'s month', { skip }, async (t) => {
     assert.equal(one.json.fuel.fuelPerKm, 2000 / 450);
   });
 
+  await t.test('one day: only that day, and no fuel per km', async () => {
+    const r = await call('GET', `/api/vehicles/${p1._id}/month?year=2026&month=11&day=12`, { token: A });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.day, 12);
+    const s = r.json.totals;
+    assert.equal(s.tripCount, 1);
+    assert.equal(s.savariTripCount, 1);
+    assert.equal(s.revenue, 1500);
+    assert.equal(s.driverSalary, 300);
+    assert.equal(s.distance, 150);
+    assert.equal(s.otherExpense, 0, 'the fuel was on the 4th, the repair on the 15th');
+    assert.equal(s.profit, 1200);
+    assert.equal(r.json.fuel, null);
+
+    const fuelDay = await call('GET', `/api/vehicles/${p1._id}/month?year=2026&month=11&day=4`, { token: A });
+    assert.equal(fuelDay.json.totals.tripCount, 0);
+    assert.deepEqual(fuelDay.json.totals.expenseByCategory, [{ category: 'fuel', amount: 2000, count: 1 }]);
+    assert.equal(fuelDay.json.totals.profit, -2000);
+
+    // The same day as the dashboard gives it, for this vehicle's share.
+    const dashboard = await buildDashboard(userId, { year: 2026, month: 11, day: 12 });
+    assert.equal(dashboard.summary.revenue, 1500, 'P2 had nothing on the 12th');
+  });
+
+  await t.test('a day the month does not have is the whole month', async () => {
+    for (const day of ['31', '0', 'x', '']) {
+      const r = await call('GET', `/api/vehicles/${p1._id}/month?year=2026&month=11&day=${day}`, { token: A });
+      assert.equal(r.status, 200, r.text);
+      assert.equal(r.json.day, null, `day=${day}`);
+      assert.equal(r.json.totals.tripCount, 2);
+      assert.notEqual(r.json.fuel, null);
+    }
+  });
+
   await t.test('no month asked: the month running now', async () => {
     const r = await call('GET', `/api/vehicles/${p1._id}/month`, { token: A });
     assert.equal(r.status, 200, r.text);
