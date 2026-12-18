@@ -48,20 +48,17 @@ const userSchema = new mongoose.Schema({
 });
 
 // Hash password before saving
-userSchema.pre('save', async function(next) {
-  if (!this.isModified('password') || !this.password) return next();
-  
-  try {
-    const salt = await bcrypt.genSalt(10);
-    this.password = await bcrypt.hash(this.password, salt);
-    // A first password (registration) needs no cut-off: no tokens exist yet.
-    // One second back so the token issued right after this save stays valid
-    // (JWT iat has one-second resolution).
-    if (!this.isNew) this.passwordChangedAt = new Date(Date.now() - 1000);
-    next();
-  } catch (error) {
-    next(error);
-  }
+// Async, without next(): Mongoose 9 no longer passes it. An error thrown here
+// fails the save, as next(error) did.
+userSchema.pre('save', async function() {
+  if (!this.isModified('password') || !this.password) return;
+
+  const salt = await bcrypt.genSalt(10);
+  this.password = await bcrypt.hash(this.password, salt);
+  // A first password (registration) needs no cut-off: no tokens exist yet.
+  // One second back so the token issued right after this save stays valid
+  // (JWT iat has one-second resolution).
+  if (!this.isNew) this.passwordChangedAt = new Date(Date.now() - 1000);
 });
 
 // Compare password method
