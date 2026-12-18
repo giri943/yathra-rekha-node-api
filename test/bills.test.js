@@ -170,6 +170,17 @@ test('savari bill: meter readings, the fare worked out, the total', () => {
   assert.ok(!all.some((t) => /discount/i.test(t)));
 });
 
+test('savari bill: the base distance the trip was charged on', () => {
+  const trip = { ...savari, distance: 18, endKm: 5018, fixedRateUsed: 800, perKmRateUsed: 35,
+    baseKmUsed: 10, additionalKm: 8, tripRate: 1080 };
+  const { all, result } = record((doc) => buildSavariBill(doc, { trip, owner, lang: 'en' }));
+  assert.equal(result.total, 1080);
+  for (const text of ['First 10 km', '₹800', 'Next 8 km × ₹35', '₹280', '₹1,080']) {
+    assert.ok(all.includes(text), `shows "${text}"`);
+  }
+  assert.ok(!all.includes('First 5 km'));
+});
+
 test('savari bill: a discount shows the full fare, the cut and what was paid', () => {
   const trip = { ...savari, fareBeforeDiscount: 440, discountPercent: 10, tripRate: 396 };
   const { all } = record((doc) => buildSavariBill(doc, { trip, owner, lang: 'ml' }));
@@ -296,7 +307,10 @@ test('HTTP: km rules, savari bill and driver statement', { skip }, async (t) => 
     tripType: 'contract', contractId: contract.json._id, vehicleId, clientName: 'School run',
     driverId, driverName: 'Raju', driverSalary: 375, driverSalaryPaid: false, isDriverSalaryManual: false,
     tripRate: 1500, ownerTakeHome: 1125, tripDate: '2026-11-20T00:00:00.000', startKm: 100, endKm: 140,
-    fromPlace: 'ആലുവ', toPlace: 'Kakkanad', ...extra
+    fromPlace: 'ആലുവ', toPlace: 'Kakkanad',
+    // Many trips here share a day and readings on purpose; the duplicate
+    // question has its own tests (duplicates.test.js).
+    allowDuplicate: true, ...extra
   });
 
   await t.test('a contract trip needs both meter readings, end after start', async () => {
@@ -430,6 +444,24 @@ test('HTTP: km rules, savari bill and driver statement', { skip }, async (t) => 
     const latest = (await lastPlaces(`contractId=${id}`)).json;
     assert.equal(latest.fromPlace, 'ആലുവ');
     assert.equal(latest.toPlace, 'ഇൻഫോപാർക്ക്');
+    // Its driver comes with it, so the form can pick him too.
+    assert.equal(latest.driverId, String(driverId));
+    assert.equal(latest.driverName, 'Raju');
+    assert.equal(latest.driverSalary, 375);
+    assert.equal(latest.isDriverSalaryManual, false);
+    // A later trip from before routes were recorded still names its driver,
+    // and a salary typed in by hand comes with him; the route stays the
+    // last one that has a route.
+    const userId = (await User.findOne({ email: 'a@test.local' }))._id.toString();
+    await Trip.create({
+      ...tripBody({ contractId: id, tripDate: '2026-12-13T00:00:00.000', fromPlace: undefined, toPlace: undefined }),
+      driverSalary: 500, isDriverSalaryManual: true, userId,
+    });
+    const legacy = (await lastPlaces(`contractId=${id}`)).json;
+    assert.equal(legacy.toPlace, 'ഇൻഫോപാർക്ക്');
+    assert.equal(legacy.driverName, 'Raju');
+    assert.equal(legacy.driverSalary, 500);
+    assert.equal(legacy.isDriverSalaryManual, true);
     const earlier = (await lastPlaces(`contractId=${id}&date=2026-12-11T00:00:00.000`)).json;
     assert.equal(earlier.toPlace, 'Infopark', 'a trip entered late for the 11th uses the 10th');
     const before = (await lastPlaces(`contractId=${id}&date=2026-12-01T00:00:00.000`)).json;

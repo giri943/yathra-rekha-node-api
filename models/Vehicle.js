@@ -92,6 +92,12 @@ const vehicleSchema = new mongoose.Schema({
   fixedRateFor5Km: ownRate,
   perKmRate: ownRate,
 
+  /// How many km his own base fare (fixedRateFor5Km) covers: 10 when the
+  /// minimum fare also pays for the empty drive back to the garage. Unset:
+  /// 5, as before. Counts only together with his own base fare: a type's
+  /// default fare is a 5 km price (services/tripMath.js vehicleRates).
+  baseKm: { type: Number, min: 1, max: 100, default: null },
+
   /// His own running cost per km (fuel and wear), for the profit lost when a
   /// contract trip runs past the contract's average distance. Unset: the
   /// classification's estimate applies.

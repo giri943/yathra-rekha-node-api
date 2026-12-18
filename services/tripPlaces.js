@@ -60,6 +60,31 @@ async function lastPlaces(userId, contractId, before) {
   return { fromPlace: trip.fromPlace, toPlace: trip.toPlace, tripDate: trip.tripDate };
 }
 
+/**
+ * The driver of the contract's last trip (with a driver) before [before], as
+ * { driverId, driverName, driverSalary, isDriverSalaryManual }, or null. A
+ * contract run usually has the same driver, so the trip form picks him when
+ * the contract is chosen. Any trip counts, not only those with a route:
+ * trips from before routes were recorded still name their driver.
+ */
+async function lastDriver(userId, contractId, before) {
+  const filter = { userId, contractId, driverName: { $nin: [null, ''] } };
+  const find = (f) => Trip.findOne(f)
+    .sort({ tripDate: -1, createdAt: -1 })
+    .select('driverId driverName driverSalary isDriverSalaryManual')
+    .lean();
+  let trip = await find(before ? { ...filter, tripDate: { $lt: before } } : filter);
+  if (!trip && before) trip = await find(filter);
+  if (!trip) return null;
+  return {
+    driverId: trip.driverId ? String(trip.driverId) : null,
+    driverName: trip.driverName,
+    driverSalary: typeof trip.driverSalary === 'number' ? trip.driverSalary : null,
+    isDriverSalaryManual: trip.isDriverSalaryManual === true,
+  };
+}
+
 module.exports = {
   PLACE_MAX, PLACE_REQUIRED, PLACE_TOO_LONG, cleanPlace, placeProblem, tidyPlaces, lastPlaces,
+  lastDriver,
 };

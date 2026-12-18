@@ -96,6 +96,11 @@ const tripSchema = new mongoose.Schema({
   perKmRateUsed: {
     type: Number
   },
+  // The km the base fare covered when the trip was priced (the vehicle's
+  // own base distance, else 5). Missing on older trips: 5.
+  baseKmUsed: {
+    type: Number
+  },
   additionalKm: {
     type: Number
   },
@@ -142,6 +147,16 @@ const tripSchema = new mongoose.Schema({
   notes: {
     type: String
   },
+  // The app's own id for this record, sent with every attempt to save it.
+  // A phone that saved while offline sends it again when the connection
+  // comes back, maybe after the first attempt had in fact reached here: the
+  // second attempt then answers with the record already saved instead of
+  // making a copy.
+  clientRequestId: {
+    type: String,
+    trim: true,
+    maxlength: 64
+  },
   userId: {
     type: String,
     required: true
@@ -167,5 +182,12 @@ tripSchema.index({ userId: 1, contractId: 1, tripDate: -1, createdAt: -1 });
 // What is owed: unpaid trips are few, so the dashboard's owed card and a
 // driver's unpaid list skip the paid ones entirely.
 tripSchema.index({ userId: 1, driverSalaryPaid: 1, driverId: 1, tripDate: -1 });
+
+// One record per app id per account (see clientRequestId). Only records that
+// have one: everything saved before, or by Telegram, has none.
+tripSchema.index(
+  { userId: 1, clientRequestId: 1 },
+  { unique: true, partialFilterExpression: { clientRequestId: { $type: 'string' } } }
+);
 
 module.exports = mongoose.model('Trip', tripSchema);

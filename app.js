@@ -30,6 +30,14 @@ function createApp({ log = true } = {}) {
   // NOTE: /api/proxy-image was removed. It fetched any URL for anyone, letting
   // the server be used to reach internal addresses (SSRF). Nothing called it.
 
+  // The app's own screens, not Telegram's webhook or the cron call: those
+  // come from servers, which send no app level.
+  const { requireAppLevel } = require('./middleware/appLevel');
+  for (const path of ['/api/auth', '/api/vehicle-classifications', '/api/vehicles',
+    '/api/contracts', '/api/trips', '/api/drivers', '/api/expenses', '/api/reports', '/api/undo']) {
+    app.use(path, requireAppLevel);
+  }
+
   app.use('/api/auth', require('./routes/auth'));
   app.use('/api/vehicle-classifications', require('./routes/vehicleClassifications'));
   app.use('/api/vehicles', require('./routes/vehicles'));
@@ -38,6 +46,7 @@ function createApp({ log = true } = {}) {
   app.use('/api/drivers', require('./routes/drivers'));
   app.use('/api/expenses', require('./routes/expenses'));
   app.use('/api/reports', require('./routes/reports'));
+  app.use('/api/undo', require('./routes/undo'));
   app.use('/api/telegram', require('./routes/telegram'));
 
   app.get('/', (req, res) => {
