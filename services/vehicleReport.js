@@ -171,6 +171,41 @@ async function usualFuelPerKm(userId, vehicleIds, year, month) {
   return out;
 }
 
+/**
+ * The fuel figures shown for one vehicle's month, from its fuelMonth entry
+ * [f] and its usual fuel per km. The warning is only for a finished month:
+ * fuel bought on the 1st for the whole month makes a running month look
+ * dear.
+ */
+function fuelFigures(f, usualPerKm, isCurrent) {
+  const perKm = fuelPerKm(f);
+  return {
+    km: f.km,
+    tripKm: f.tripKm,
+    litres: f.litres,
+    fuelPerKm: perKm,
+    kmPerLitre: kmPerLitre(f),
+    usualFuelPerKm: usualPerKm,
+    fuelWarning: !isCurrent && perKm !== null && usualPerKm !== null &&
+      f.km >= WARN_MIN_KM && perKm > usualPerKm * (1 + FUEL_WARNING)
+  };
+}
+
+/**
+ * One vehicle's km and fuel for a month, as vehicleMonth gives each vehicle
+ * (the app's vehicle page). [now]: Kerala wall clock.
+ */
+async function vehicleFuel(userId, vehicleId, year, month, { now = new Date() } = {}) {
+  const ids = [new mongoose.Types.ObjectId(String(vehicleId))];
+  const [fuel, usual] = await Promise.all([
+    fuelMonth(userId, ids, year, month),
+    usualFuelPerKm(userId, ids, year, month)
+  ]);
+  const id = String(vehicleId);
+  const isCurrent = year === now.getFullYear() && month === now.getMonth() + 1;
+  return { isCurrent, ...fuelFigures(fuel.get(id), usual.get(id) ?? null, isCurrent) };
+}
+
 const COST_GROUPS = {
   fuel: 'fuel',
   maintenance: 'repairs',
@@ -244,8 +279,6 @@ async function vehicleMonth(userId, year, month, { now = new Date() } = {}) {
     const revenue = t?.revenue || 0;
     const driverSalary = t?.driverSalary || 0;
     const expense = c.fuel + c.repairs + c.papers + c.other;
-    const perKm = fuelPerKm(f);
-    const usualPerKm = usual.get(id) ?? null;
     return {
       vehicleId: id,
       vehicleNumber: v?.vehicleNumber || null, // null: deleted since
@@ -257,16 +290,7 @@ async function vehicleMonth(userId, year, month, { now = new Date() } = {}) {
       costs: c,
       expense,
       profit: revenue - driverSalary - expense,
-      km: f.km,
-      tripKm: f.tripKm,
-      litres: f.litres,
-      fuelPerKm: perKm,
-      kmPerLitre: kmPerLitre(f),
-      usualFuelPerKm: usualPerKm,
-      // Only for a finished month: fuel bought on the 1st for the whole
-      // month makes a running month look dear.
-      fuelWarning: !isCurrent && perKm !== null && usualPerKm !== null &&
-        f.km >= WARN_MIN_KM && perKm > usualPerKm * (1 + FUEL_WARNING)
+      ...fuelFigures(f, usual.get(id) ?? null, isCurrent)
     };
   }).sort((a, b) => (b.profit - a.profit) || String(a.vehicleNumber).localeCompare(String(b.vehicleNumber)));
 
@@ -290,6 +314,7 @@ async function vehicleMonth(userId, year, month, { now = new Date() } = {}) {
 
 module.exports = {
   vehicleMonth,
+  vehicleFuel,
   fuelMonth,
   kmFromReadings,
   MIN_KM,
