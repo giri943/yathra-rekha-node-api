@@ -57,6 +57,16 @@ const expenseSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     default: undefined
   },
+  // The app's own id for this record, sent with every attempt to save it.
+  // A phone that saved while offline sends it again when the connection
+  // comes back, maybe after the first attempt had in fact reached here: the
+  // second attempt then answers with the record already saved instead of
+  // making a copy.
+  clientRequestId: {
+    type: String,
+    trim: true,
+    maxlength: 64
+  },
   userId: {
     type: String,
     required: true
@@ -67,6 +77,13 @@ const expenseSchema = new mongoose.Schema({
 
 // The dashboard always filters by owner and date range.
 expenseSchema.index({ userId: 1, expenseDate: -1 });
+
+// One record per app id per account (see clientRequestId). Only records that
+// have one: everything saved before, or by Telegram, has none.
+expenseSchema.index(
+  { userId: 1, clientRequestId: 1 },
+  { unique: true, partialFilterExpression: { clientRequestId: { $type: 'string' } } }
+);
 
 module.exports = mongoose.model('Expense', expenseSchema);
 module.exports.CATEGORIES = EXPENSE_CATEGORIES;

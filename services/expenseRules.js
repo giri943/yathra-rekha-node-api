@@ -56,7 +56,7 @@ const shareNote = (amount, count) =>
  * Saves fuel shared between [vehicleIds] (this user's, 2 or more, each once)
  * as one expense per vehicle. Returns { expenses } or { error }.
  */
-async function saveSharedFuel({ userId, amount, quantity, expenseDate, vehicleIds, notes }) {
+async function saveSharedFuel({ userId, amount, quantity, expenseDate, vehicleIds, notes, clientRequestId }) {
   const unique = [...new Set((vehicleIds || []).map(String))];
   if (unique.length < 2) return { error: SHARE_NEEDS_TWO };
   if (!unique.every((id) => mongoose.isValidObjectId(id))) return { error: NOT_YOUR_VEHICLE };
@@ -75,6 +75,8 @@ async function saveSharedFuel({ userId, amount, quantity, expenseDate, vehicleId
     ...(share.litres ? { quantity: share.litres } : {}),
     notes: note,
     splitGroup,
+    // The app's id goes on the first share only: one id names one record.
+    ...(i === 0 && clientRequestId ? { clientRequestId } : {}),
     userId
   })));
   return { expenses };

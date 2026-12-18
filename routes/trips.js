@@ -10,14 +10,40 @@ const { queryFrom, containsRegex, vehicleIdsMatching } = require('../utils/searc
 const { startOfBusinessToday } = require('../utils/clock');
 const { sameName } = require('../utils/names');
 const mongoose = require('mongoose');
+const { keepForUndo } = require('../services/undo');
 const { lastReading } = require('../services/lastKm');
-const { placeProblem, tidyPlaces, lastPlaces } = require('../services/tripPlaces');
+const { placeProblem, tidyPlaces, lastPlaces, lastDriver } = require('../services/tripPlaces');
 const {
-  pageAndLimit, withoutProtected, foreignReference, serverError
+  pageAndLimit, withoutProtected, clientRequestIdOf, foreignReference, serverError
 } = require('../utils/requestGuards');
 
 const KM_REQUIRED = 'തുടങ്ങിയതും തീർന്നതുമായ കി.മീ ചേർക്കുക. കരാർ ബില്ലിനൊപ്പമുള്ള ട്രിപ്പ് ഷീറ്റിൽ ഇത് വേണം.';
 const KM_ORDER = 'തീർന്ന കി.മീ തുടങ്ങിയ കി.മീ-യേക്കാൾ കൂടുതലാവണം.';
+const DUPLICATE_TRIP = 'ഈ വാഹനത്തിന് ഇതേ ദിവസം ഇതേ തുടക്ക കി.മീ-ൽ ഒരു യാത്ര ഇതിനകം ചേർത്തിട്ടുണ്ട്.';
+
+/**
+ * A trip of this account already saved for the same vehicle, day and start
+ * km: almost always the same trip entered twice (Save tapped again on a slow
+ * connection, or entered on two phones). Null when there is none.
+ */
+async function sameTripAlready(userId, tripData) {
+  if (!isReading(tripData.startKm) || !mongoose.isValidObjectId(tripData.vehicleId)) return null;
+  const day = new Date(tripData.tripDate);
+  if (Number.isNaN(day.getTime())) return null;
+  const start = new Date(day.getFullYear(), day.getMonth(), day.getDate());
+  const end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+  return Trip.findOne({
+    userId,
+    vehicleId: tripData.vehicleId,
+    startKm: Number(tripData.startKm),
+    tripDate: { $gte: start, $lt: end }
+  }).select('clientName tripDate startKm endKm tripRate tripType').lean();
+}
+
+/** The trip as saved, populated as the list shows it. */
+const savedTrip = (filter) => Trip.findOne(filter)
+  .populate('contractId', 'contractName rate averageDistance')
+  .populate(VEHICLE_NUMBER);
 
 /**
  * A listed trip's or contract's vehicle, by number, short name and model. The app reads
@@ -105,6 +131,8 @@ function dayAfter(date) {
 /**
  * From and to of the contract's last trip, for the trip form to start the
  * next one with. ?date= limits it to trips up to that day, as for last-km.
+ * The driver of its last trip comes too (driverId, driverName, driverSalary,
+ * isDriverSalaryManual), looked up alongside: an older app ignores them.
  */
 router.get('/last-places', auth, async (req, res) => {
   try {
@@ -114,8 +142,11 @@ router.get('/last-places', auth, async (req, res) => {
     }
     const before = dayAfter(date);
     if (before === 'invalid') return res.status(400).json({ message: 'തീയതി ശരിയല്ല.' });
-    const last = await lastPlaces(req.user.id, contractId, before);
-    res.json(last || { fromPlace: null, toPlace: null, tripDate: null });
+    const [last, driver] = await Promise.all([
+      lastPlaces(req.user.id, contractId, before),
+      lastDriver(req.user.id, contractId, before),
+    ]);
+    res.json({ ...(last || { fromPlace: null, toPlace: null, tripDate: null }), ...(driver || {}) });
   } catch (error) {
     serverError(res, error, 'last places');
   }
@@ -321,43 +352,74 @@ router.post('/', auth, async (req, res) => {
       ...(createdAt !== undefined ? { createdAt } : {}),
       userId: req.user.id
     };
+    // "Add it anyway", from the app's duplicate question.
+    const allowDuplicate = tripData.allowDuplicate === true;
+    delete tripData.allowDuplicate;
+
+    // Sent again (saved offline, or the answer to the first attempt never
+    // arrived): the trip already saved is the answer.
+    const clientRequestId = clientRequestIdOf(req.body);
+    delete tripData.clientRequestId;
+    if (clientRequestId) tripData.clientRequestId = clientRequestId;
 
     // Remove contractId if it's null or "null" string for savari trips
     if (tripData.tripType === 'savari' || !tripData.contractId || tripData.contractId === 'null') {
       delete tripData.contractId;
     }
 
+    // Checks that need no database first.
     const kmError = kmProblem(tripData);
-    if (kmError) return res.status(400).json({ message: kmError });
-
-    tidyPlaces(tripData);
-    const placeError = placeProblem(tripData);
-    if (placeError) return res.status(400).json({ message: placeError });
+    let placeError = null;
+    if (!kmError) {
+      tidyPlaces(tripData);
+      placeError = placeProblem(tripData);
+    }
+    const formError = kmError || placeError;
 
     // Auto-calculate distance for all trips with km data
-    if (isReading(tripData.startKm) && isReading(tripData.endKm)) {
+    if (!formError && isReading(tripData.startKm) && isReading(tripData.endKm)) {
       tripData.distance = tripData.endKm - tripData.startKm;
     }
 
-    const foreign = await foreignReference(req.user.id, [
-      [Vehicle, tripData.vehicleId],
-      [Contract, tripData.contractId]
+    // The database checks do not depend on one another, so they go together:
+    // one round trip instead of five in a row. Every one of them was a full
+    // trip to the database and back, and from far away that added up to
+    // seconds per save. Answered in the order they used to run.
+    const [already, foreign, driverError, existing] = await Promise.all([
+      clientRequestId ? savedTrip({ userId: req.user.id, clientRequestId }) : null,
+      formError ? null : foreignReference(req.user.id, [
+        [Vehicle, tripData.vehicleId],
+        [Contract, tripData.contractId]
+      ]),
+      formError ? null : resolveDriver(req.user.id, tripData),
+      formError || allowDuplicate ? null : sameTripAlready(req.user.id, tripData),
     ]);
+    if (already) return res.status(200).json(already);
+    if (formError) return res.status(400).json({ message: formError });
     if (foreign) return res.status(400).json({ message: foreign });
-
-    const driverError = await resolveDriver(req.user.id, tripData);
-    if (driverError) {
-      return res.status(400).json({ message: driverError });
+    if (driverError) return res.status(400).json({ message: driverError });
+    if (existing) {
+      return res.status(409).json({ code: 'DUPLICATE_TRIP', message: DUPLICATE_TRIP, existing });
     }
 
-    const trip = new Trip(tripData);
-    const savedTrip = await trip.save();
-    
-    const populatedTrip = await Trip.findById(savedTrip._id)
-      .populate('contractId', 'contractName rate averageDistance')
-      .populate(VEHICLE_NUMBER);
-    
-    res.status(201).json(populatedTrip);
+    let saved;
+    try {
+      saved = await new Trip(tripData).save();
+    } catch (error) {
+      // The same app id saved by a request running alongside this one.
+      if (error.code === 11000 && clientRequestId) {
+        const again = await savedTrip({ userId: req.user.id, clientRequestId });
+        if (again) return res.status(200).json(again);
+      }
+      throw error;
+    }
+
+    // Filled in as the list shows it, without reading the trip back first.
+    await saved.populate([
+      { path: 'contractId', select: 'contractName rate averageDistance' },
+      VEHICLE_NUMBER
+    ]);
+    res.status(201).json(saved);
   } catch (error) {
     console.error('POST /trips failed:', error.message);
     res.status(400).json({ message: error.message });
@@ -421,6 +483,9 @@ router.put('/:id', auth, async (req, res) => {
     // Ownership is fixed at creation. Passing the body straight through let a
     // request reassign a trip to another account by sending a userId.
     const tripData = withoutProtected(req.body);
+    // Set once, when the trip is first saved.
+    delete tripData.clientRequestId;
+    delete tripData.allowDuplicate;
 
     // The readings and places are checked when an edit touches them (the
     // trip form always sends them). Other changes leave an older trip saved
@@ -428,9 +493,21 @@ router.put('/:id', auth, async (req, res) => {
     tidyPlaces(tripData);
     const checksKm = ['startKm', 'endKm', 'tripType'].some((key) => key in tripData);
     const checksPlaces = ['fromPlace', 'toPlace', 'tripType'].some((key) => key in tripData);
+    // The stored trip, the vehicle and contract, and the driver are looked
+    // up together: one round trip to the database instead of three in a row.
+    const checksDriver = 'driverId' in tripData || 'driverName' in tripData;
+    const [stored, foreign, driverError] = await Promise.all([
+      checksKm || checksPlaces
+        ? Trip.findOne({ _id: req.params.id, userId: req.user.id })
+          .select('tripType startKm endKm fromPlace toPlace').lean()
+        : undefined,
+      foreignReference(req.user.id, [
+        [Vehicle, tripData.vehicleId],
+        [Contract, tripData.contractId]
+      ]),
+      checksDriver ? resolveDriver(req.user.id, tripData) : null,
+    ]);
     if (checksKm || checksPlaces) {
-      const stored = await Trip.findOne({ _id: req.params.id, userId: req.user.id })
-        .select('tripType startKm endKm fromPlace toPlace').lean();
       if (!stored) {
         return res.status(404).json({ message: 'Trip not found' });
       }
@@ -438,19 +515,8 @@ router.put('/:id', auth, async (req, res) => {
       const problem = (checksKm && kmProblem(merged)) || (checksPlaces && placeProblem(merged));
       if (problem) return res.status(400).json({ message: problem });
     }
-
-    const foreign = await foreignReference(req.user.id, [
-      [Vehicle, tripData.vehicleId],
-      [Contract, tripData.contractId]
-    ]);
     if (foreign) return res.status(400).json({ message: foreign });
-
-    if ('driverId' in tripData || 'driverName' in tripData) {
-      const driverError = await resolveDriver(req.user.id, tripData);
-      if (driverError) {
-        return res.status(400).json({ message: driverError });
-      }
-    }
+    if (driverError) return res.status(400).json({ message: driverError });
 
     // Marked unpaid again: forget when it was paid, or the trip would show
     // a payment date for money still owed.
@@ -469,7 +535,8 @@ router.put('/:id', auth, async (req, res) => {
       // Validators on, so an edit can't save a discount over 100%.
       { returnDocument: 'after', runValidators: true }
     ).populate('contractId', 'contractName rate averageDistance')
-     .populate('vehicleId', 'vehicleNumber shortName model');
+     // Not the vehicle's type: one more round trip the app does not use.
+     .populate(VEHICLE_NUMBER);
     
     if (!trip) {
       return res.status(404).json({ message: 'Trip not found' });
@@ -487,7 +554,9 @@ router.delete('/:id', auth, async (req, res) => {
     if (!trip) {
       return res.status(404).json({ message: 'Trip not found' });
     }
-    res.json({ message: 'Trip deleted successfully' });
+    // Kept for a day, for the app's undo.
+    const undoId = await keepForUndo(req.user.id, 'trip', [trip]);
+    res.json({ message: 'Trip deleted successfully', ...(undoId ? { undoId } : {}) });
   } catch (error) {
     serverError(res, error, req);
   }

@@ -8,13 +8,21 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const math = require('../services/tripMath');
 
-const rates = { fixedRateFor5Km: 300, perKmRate: 25, operationalCostPerKm: 8 };
+const rates = { fixedRateFor5Km: 300, perKmRate: 25, baseKm: 5, operationalCostPerKm: 8 };
 
 test('savari fare: the 5 km rate, then per km', () => {
   assert.equal(math.savariFare(3, 300, 25), 300);
   assert.equal(math.savariFare(5, 300, 25), 300);
   assert.equal(math.savariFare(12, 300, 25), 475);
   assert.equal(math.savariFare(12.5, 300, 25), 488); // 487.5 rounds up, as the form shows it
+});
+
+test('savari fare: a vehicle\'s own base distance', () => {
+  // 18 km on ₹800 for the first 10 km and ₹35 a km after: 800 + 8 × 35.
+  assert.equal(math.savariFare(18, 800, 35, 10), 1080);
+  assert.equal(math.savariFare(10, 800, 35, 10), 800);
+  assert.equal(math.savariFare(4, 800, 35, 10), 800);
+  assert.equal(math.savariFare(18, 600, 35), 1055, 'without one, 5 km as before');
 });
 
 test('savari trip: fare, driver share and profit', () => {
@@ -36,6 +44,7 @@ test('savari trip: fare, driver share and profit', () => {
       distance: 12,
       fixedRateUsed: 300,
       perKmRateUsed: 25,
+      baseKmUsed: 5,
       additionalKm: 7,
       averageDistanceUsed: null,
       operationalCostUsed: null,
@@ -81,7 +90,18 @@ test('contract trip past its average: the extra km are a cost', () => {
   assert.equal(m.fields.averageDistanceUsed, 20);
   assert.equal(m.fields.operationalCostUsed, 8);
   assert.equal(m.fields.fixedRateUsed, null);
+  assert.equal(m.fields.baseKmUsed, null);
   assert.equal(m.fields.additionalKm, null);
+});
+
+test('savari trip on a 10 km base fare: km past 10 are extra, and the 10 is kept', () => {
+  const tenKm = { fixedRateFor5Km: 800, perKmRate: 35, baseKm: 10, operationalCostPerKm: 8 };
+  const long = math.tripMoney({ type: 'savari', startKm: 12000, endKm: 12018, fare: 1080 }, { rates: tenKm });
+  assert.equal(long.fields.baseKmUsed, 10);
+  assert.equal(long.fields.additionalKm, 8);
+  const short = math.tripMoney({ type: 'savari', startKm: 12000, endKm: 12006, fare: 800 }, { rates: tenKm });
+  assert.equal(short.fields.baseKmUsed, 10);
+  assert.equal(short.fields.additionalKm, null);
 });
 
 test('contract trip under its average, or without km: no cost, nothing measured', () => {
@@ -102,9 +122,19 @@ test('vehicle rates: his own above 0, else the type\'s, else 0', () => {
   assert.deepEqual(math.vehicleRates({ classificationId: type }), rates);
   assert.deepEqual(
     math.vehicleRates({ classificationId: type, fixedRateFor5Km: 350, perKmRate: 0, operationalCostPerKm: null }),
-    { fixedRateFor5Km: 350, perKmRate: 25, operationalCostPerKm: 8 }
+    { fixedRateFor5Km: 350, perKmRate: 25, baseKm: 5, operationalCostPerKm: 8 }
   );
   assert.deepEqual(math.vehicleRates({ classificationId: null }), {
-    fixedRateFor5Km: 0, perKmRate: 0, operationalCostPerKm: 0
+    fixedRateFor5Km: 0, perKmRate: 0, baseKm: 5, operationalCostPerKm: 0
   });
+});
+
+test('vehicle rates: his own base km goes only with his own base fare', () => {
+  const type = { operationalCostPerKm: 8, savariPricing: { fixedRateFor5Km: 300, perKmRate: 25 } };
+  const of = (own) => math.vehicleRates({ classificationId: type, ...own }).baseKm;
+  assert.equal(of({ fixedRateFor5Km: 800, baseKm: 10 }), 10);
+  assert.equal(of({ baseKm: 10 }), 5, 'the type\'s fare is a 5 km price');
+  assert.equal(of({ fixedRateFor5Km: 800, baseKm: null }), 5, 'vehicles from before: 5 km');
+  assert.equal(of({ fixedRateFor5Km: 800, baseKm: 0 }), 5);
+  assert.equal(of({ fixedRateFor5Km: 800 }), 5);
 });

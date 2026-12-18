@@ -23,6 +23,17 @@ const queryText = (value) => (typeof value === 'string' ? value : '');
 const PROTECTED_FIELDS = ['_id', 'id', 'userId', '__v', 'createdAt', 'updatedAt'];
 
 /** A copy of [body] without the fields only the server sets. */
+/**
+ * The app's id for a record it is saving (see clientRequestId on the
+ * models), or undefined when none was sent or it is not a sensible one.
+ */
+function clientRequestIdOf(body) {
+  const id = body && body.clientRequestId;
+  if (typeof id !== 'string') return undefined;
+  const trimmed = id.trim();
+  return trimmed.length > 0 && trimmed.length <= 64 ? trimmed : undefined;
+}
+
 function withoutProtected(body) {
   const copy = { ...(body || {}) };
   for (const key of PROTECTED_FIELDS) delete copy[key];
@@ -41,14 +52,14 @@ const NOT_YOURS = 'തിരഞ്ഞെടുത്ത വാഹനം/കര�
  * Returns an error message, or null when all are this user's.
  */
 async function foreignReference(userId, refs) {
-  for (const [Model, id] of refs) {
-    if (id === undefined || id === null || id === '') continue;
+  const given = refs.filter(([, id]) => id !== undefined && id !== null && id !== '');
+  for (const [, id] of given) {
     if (typeof id !== 'string' && !(id instanceof mongoose.Types.ObjectId)) return NOT_YOURS;
     if (!mongoose.isValidObjectId(id)) return NOT_YOURS;
-    const exists = await Model.exists({ _id: id, userId });
-    if (!exists) return NOT_YOURS;
   }
-  return null;
+  // All at once: one round trip to the database, not one per record.
+  const found = await Promise.all(given.map(([Model, id]) => Model.exists({ _id: id, userId })));
+  return found.every(Boolean) ? null : NOT_YOURS;
 }
 
 /**
@@ -71,6 +82,7 @@ module.exports = {
   pageAndLimit,
   queryText,
   withoutProtected,
+  clientRequestIdOf,
   foreignReference,
   serverError,
   NOT_YOURS

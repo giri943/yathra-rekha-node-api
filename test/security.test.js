@@ -137,7 +137,10 @@ test('HTTP: OWASP checks and normal app flows', { skip }, async (t) => {
     tripRate: 900, ownerTakeHome: 600, tripDate: '2026-11-20T00:00:00.000',
     userId: 'whatever-the-app-has', createdAt: new Date().toISOString(),
     discountPercent: null, fareBeforeDiscount: null, startKm: 100, endKm: 140,
-    fromPlace: 'Aluva', toPlace: 'Kaloor', ...extra
+    fromPlace: 'Aluva', toPlace: 'Kaloor',
+    // Many trips here share a day and readings on purpose; the duplicate
+    // question has its own tests (duplicates.test.js).
+    allowDuplicate: true, ...extra
   });
   const tA = await call('POST', '/api/trips', { token: A, body: tripBody(vehicleA) });
   assert.equal(tA.status, 201, tA.text);
