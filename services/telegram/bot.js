@@ -337,7 +337,7 @@ async function settleNotice(notice, by) {
   const claimed = await SalaryNotice.findOneAndUpdate(
     { _id: notice._id, settledAt: null },
     { $set: { settledAt: at, settledBy: by || null } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!claimed) {
     const current = await SalaryNotice.findById(notice._id).lean();
@@ -794,7 +794,7 @@ async function runDueJobs({ now = businessNow() } = {}) {
       const settings = await TelegramSettings.findOneAndUpdate(
         { userId },
         { $setOnInsert: { userId } },
-        { upsert: true, new: true }
+        { upsert: true, returnDocument: 'after' }
       ).lean();
 
       for (const { job, key } of fmt.dueJobs(now, settings)) {

@@ -156,7 +156,7 @@ router.put('/:id', auth, async (req, res) => {
     const expense = await Expense.findOneAndUpdate(
       { _id: req.params.id, userId: req.user.id },
       data,
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     ).populate('vehicleId', 'vehicleNumber shortName model');
 
     if (!expense) {
