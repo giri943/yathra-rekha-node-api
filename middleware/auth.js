@@ -81,12 +81,16 @@ const auth = async (req, res, next) => {
   }
 
   try {
-    await loadRevoked();
+    // Both at once: on the first request after a start each was a round
+    // trip to the database, one after the other, before any real work.
+    const [, changedAt] = await Promise.all([
+      loadRevoked(),
+      passwordChangedAt(decoded.userId),
+    ]);
     if (isRevoked(decoded)) {
       return res.status(401).json({ message: 'Token is not valid' });
     }
 
-    const changedAt = await passwordChangedAt(decoded.userId);
     // undefined: the account no longer exists.
     if (changedAt === undefined) {
       return res.status(401).json({ message: 'Token is not valid' });
@@ -102,6 +106,13 @@ const auth = async (req, res, next) => {
   req.token = { key: tokenKey(decoded), exp: decoded.exp };
   next();
 };
+
+/**
+ * Loads the logged-out tokens as soon as the database is connected, so the
+ * first request after a start does not wait for them. A failure here is
+ * retried by the first request, as before.
+ */
+auth.warmUp = () => loadRevoked().catch(() => {});
 
 /** Drops a user's cached entry after their password or account changes. */
 auth.forgetUser = (userId) => cache.delete(String(userId));

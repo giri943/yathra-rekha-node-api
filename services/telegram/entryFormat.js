@@ -309,9 +309,10 @@ const answered = (label, value) => `${label}: <b>${escapeHtml(value)}</b>`;
 
 function savariBreakdown(distance, rates) {
   if (distance == null || !(rates.fixedRateFor5Km > 0)) return null;
-  const base = `ആദ്യ 5 കി.മീ ${money(rates.fixedRateFor5Km)}`;
-  if (distance <= 5) return base;
-  return `${base} + ${km(distance - 5)} കി.മീ × ${money(rates.perKmRate)}`;
+  const baseKm = rates.baseKm || 5;
+  const base = `ആദ്യ ${km(baseKm)} കി.മീ ${money(rates.fixedRateFor5Km)}`;
+  if (distance <= baseKm) return base;
+  return `${base} + ${km(distance - baseKm)} കി.മീ × ${money(rates.perKmRate)}`;
 }
 
 function resultLine(amount) {

@@ -8,7 +8,10 @@
 /** The driver's share of what was charged (TripService.driverSalaryShare). */
 const DRIVER_SHARE = 0.25;
 
-/** A savari fare covers this many km; past it, every km is charged. */
+/**
+ * A savari base fare covers this many km unless the vehicle says otherwise
+ * (its own base fare with its own baseKm); past it, every km is charged.
+ */
 const BASE_KM = 5;
 
 /** An owner-set rate counts only when above 0 (Vehicle._own in the app). */
@@ -25,15 +28,24 @@ function vehicleRates(vehicle) {
   return {
     fixedRateFor5Km: own(vehicle?.fixedRateFor5Km) ?? type?.savariPricing?.fixedRateFor5Km ?? 0,
     perKmRate: own(vehicle?.perKmRate) ?? type?.savariPricing?.perKmRate ?? 0,
+    // His own base distance goes with his own base fare only: a type's
+    // default fare is a 5 km price, and stretching it to 10 km would
+    // undercharge (Vehicle.baseKm in the app).
+    baseKm: own(vehicle?.fixedRateFor5Km) !== null && own(vehicle?.baseKm) !== null
+      ? vehicle.baseKm
+      : BASE_KM,
     operationalCostPerKm: own(vehicle?.operationalCostPerKm) ?? type?.operationalCostPerKm ?? 0
   };
 }
 
-/** TripService.calculateSavariRate, rounded to whole rupees as the form shows it. */
-function savariFare(distance, fixedRateFor5Km, perKmRate) {
-  const fare = distance <= BASE_KM
+/**
+ * TripService.calculateSavariRate, rounded to whole rupees as the form shows
+ * it: the base fare up to [baseKm], then every km past it at the km rate.
+ */
+function savariFare(distance, fixedRateFor5Km, perKmRate, baseKm = BASE_KM) {
+  const fare = distance <= baseKm
     ? fixedRateFor5Km
-    : fixedRateFor5Km + (distance - BASE_KM) * perKmRate;
+    : fixedRateFor5Km + (distance - baseKm) * perKmRate;
   return Math.round(fare);
 }
 
@@ -93,7 +105,10 @@ function tripMoney(draft, { rates, contract = null }) {
       distance,
       fixedRateUsed: isContract ? null : rates.fixedRateFor5Km,
       perKmRateUsed: isContract ? null : rates.perKmRate,
-      additionalKm: !isContract && distance !== null && distance > BASE_KM ? distance - BASE_KM : null,
+      baseKmUsed: isContract ? null : rates.baseKm ?? BASE_KM,
+      additionalKm: !isContract && distance !== null && distance > (rates.baseKm ?? BASE_KM)
+        ? distance - (rates.baseKm ?? BASE_KM)
+        : null,
       averageDistanceUsed: measured ? average : null,
       operationalCostUsed: measured ? rates.operationalCostPerKm : null,
       excessKm: measured ? excessKm : null,

@@ -333,7 +333,7 @@ async function afterClient(link, chatId) {
   const rates = math.vehicleRates(vehicle);
   const distance = data.endKm - data.startKm;
   if (rates.fixedRateFor5Km > 0) {
-    data.fare = math.savariFare(distance, rates.fixedRateFor5Km, rates.perKmRate);
+    data.fare = math.savariFare(distance, rates.fixedRateFor5Km, rates.perKmRate, rates.baseKm);
     data.fareKnown = true;
     data.fareManual = false;
     return goTo(link, chatId, 'summary');

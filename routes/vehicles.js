@@ -38,7 +38,7 @@ function shortNameFrom(body) {
  */
 function ownRatesFrom(body) {
   const rates = {};
-  for (const key of ['fixedRateFor5Km', 'perKmRate', 'operationalCostPerKm']) {
+  for (const key of ['fixedRateFor5Km', 'perKmRate', 'operationalCostPerKm', 'baseKm']) {
     if (!(key in body)) continue;
     const raw = body[key];
     if (raw === null || raw === '' || raw === undefined) {
@@ -47,6 +47,8 @@ function ownRatesFrom(body) {
     }
     const value = Number(raw);
     if (!Number.isFinite(value) || value < 0) return null;
+    // A base distance is 1 to 100 km (0 or blank clears it).
+    if (key === 'baseKm' && value !== 0 && (value < 1 || value > 100)) return null;
     rates[key] = value === 0 ? null : value;
   }
   return rates;

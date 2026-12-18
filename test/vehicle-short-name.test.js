@@ -125,6 +125,27 @@ test('HTTP: vehicle short names', { skip }, async (t) => {
     assert.equal(other.status, 201, other.text);
   });
 
+  await t.test('base km: kept with the base fare, cleared by 0, refused outside 1 to 100', async () => {
+    const made = await call('POST', '/api/vehicles', { token: A,
+      body: vehicleBody('KL07AB7000', { fixedRateFor5Km: 800, perKmRate: 35, baseKm: 10 }) });
+    assert.equal(made.status, 201, made.text);
+    assert.equal(made.json.baseKm, 10);
+    const id = made.json._id;
+    for (const bad of [0.5, 101, -3, 'ten']) {
+      const refused = await call('PUT', `/api/vehicles/${id}`, { token: A, body: vehicleBody('KL07AB7000', { baseKm: bad }) });
+      assert.equal(refused.status, 400, `baseKm ${bad}`);
+    }
+    assert.equal((await Vehicle.findById(id).lean()).baseKm, 10, 'a refused save changes nothing');
+    const cleared = await call('PUT', `/api/vehicles/${id}`, { token: A, body: vehicleBody('KL07AB7000', { baseKm: 0 }) });
+    assert.equal(cleared.status, 200, cleared.text);
+    assert.equal((await Vehicle.findById(id).lean()).baseKm, null);
+    const older = await call('PUT', `/api/vehicles/${id}`, { token: A, body: vehicleBody('KL07AB7000', { baseKm: 12 }) });
+    assert.equal(older.status, 200);
+    const noKey = await call('PUT', `/api/vehicles/${id}`, { token: A, body: vehicleBody('KL07AB7000') });
+    assert.equal(noKey.status, 200);
+    assert.equal((await Vehicle.findById(id).lean()).baseKm, 12, 'an app build without base km keeps it');
+  });
+
   await t.test('too long is refused', async () => {
     const long = await call('POST', '/api/vehicles', { token: A, body: vehicleBody('KL07AB5000', { shortName: 'P'.repeat(11) }) });
     assert.equal(long.status, 400, long.text);
