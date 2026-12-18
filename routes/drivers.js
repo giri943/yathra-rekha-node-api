@@ -81,7 +81,7 @@ router.put('/:id', auth, async (req, res) => {
     const driver = await Driver.findOneAndUpdate(
       { _id: req.params.id, userId: req.user.id },
       { name, phone, otherPhones: others.phones },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
 
     // Trips keep a copy of the driver's name for display; bring it up to date

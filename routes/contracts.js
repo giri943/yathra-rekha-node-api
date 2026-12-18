@@ -104,7 +104,7 @@ router.put('/:id', auth, async (req, res) => {
     const contract = await Contract.findOneAndUpdate(
       { _id: req.params.id, userId: req.user.id },
       { contractName, rate, vehicleId, averageDistance, contractEndDate, contactPhone },
-      { new: true }
+      { returnDocument: 'after' }
     ).populate('vehicleId');
 
     if (!contract) {

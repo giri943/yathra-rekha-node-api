@@ -467,7 +467,7 @@ router.put('/:id', auth, async (req, res) => {
       { _id: req.params.id, userId: req.user.id },
       tripData,
       // Validators on, so an edit can't save a discount over 100%.
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     ).populate('contractId', 'contractName rate averageDistance')
      .populate('vehicleId', 'vehicleNumber shortName model');
     
