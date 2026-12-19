@@ -159,7 +159,11 @@ and `entry.startTripFromDraft` + the prefilled `goTo` in `entry.js`.
   where the flag is dropped and editing works as always. **Nothing is saved
   without his Save tap.** A contract named without a vehicle takes the
   contract's vehicle; a distance only ("18 km") starts from the vehicle's last
-  reading; a passenger named without a phone is not asked for one.
+  reading; a passenger named without a phone is not asked for one. A fare he
+  stated is kept even when the customer's name and phone are asked after it
+  (`afterClient` works out only a fare nobody gave), and "ശമ്പളം കൊടുത്തു"
+  saves the trip as salary paid (`driverSalaryPaid`), so the 7 PM salary
+  message leaves it out.
 - **Fallback model:** when the main model is busy or slow (503 "high demand",
   429, a timeout, no network, a 5xx), the call is tried once on
   `GEMINI_FALLBACK_MODEL`. Each attempt waits `GEMINI_TIMEOUT_MS` (10 s), so
@@ -188,13 +192,23 @@ and `entry.startTripFromDraft` + the prefilled `goTo` in `entry.js`.
   rules for both, and two new cases test the same rules in other words.
   Rerun with those rules: **26 cases, every field right, no wrong guesses**,
   1.4 s average, 3.0 s slowest, about 770 input + 90 output + 130 thinking
-  tokens a message. Saved runs: `evals/trip-extract/results/`.
+  tokens a message. After real messages from the father's style (long,
+  descriptive, backdated; "ശമ്പളം കൊടുത്തു", "ഓട്ടം വിളിച്ചത്"), the prompt
+  grew: **31 cases, every field right, no wrong guesses**, 2.1 s average,
+  4.0 s slowest, about 1,480 input + 95 output + 380 thinking tokens a
+  message. Saved runs: `evals/trip-extract/results/`.
 - **Eval:** `evals/trip-extract/cases.json` holds made-up messages (this repo
   is public: no real names, phones or plates) with what a person would have
   entered. `GEMINI_API_KEY=... node scripts/eval-trip-extract.js [--save]`
   runs them against the real model and reports field accuracy, wrong
   guesses and trip / not-a-trip accuracy. Run it after any prompt or model
   change. Add real-world phrasings (anonymised) as they turn up.
+  Answers are cached in `evals/trip-extract/cache.json`, keyed by model,
+  thinking, prompt, schema and each case's full request, so only new or
+  changed cases call Gemini; a prompt, schema, model or account-list change
+  re-runs them all (the regression check). `--fresh` ignores the cache.
+  Use a separate Google project (own key, own free quota) for evals: quota
+  is per project, and the bot shares it.
 - No new APK needed: this is server and Telegram only.
 - Next phases (agreed plan): 2 voice notes, 3 photos (fuel bills,
   certificates), 4 questions answered with tools, and throughout: how often
@@ -359,7 +373,7 @@ npm test
 TEST_MONGODB_URI=mongodb://127.0.0.1:27299/yathra-test npm test
 ```
 
-- `node:test`, files in `test/`. About **289 tests** pass with a local mongod.
+- `node:test`, files in `test/`. About **290 tests** pass with a local mongod.
   Each DB test file uses its own `-<suffix>` database and refuses a database
   whose name lacks "test".
 - Known flaky: 4 RC-lookup tests fail when run just after Kerala midnight with
