@@ -135,6 +135,71 @@ entryFormat,format,send,vehicles,vehicleFormat}.js`, `routes/telegram.js`.
   5. In the app: ⋮ menu → "Telegram സന്ദേശങ്ങൾ" → link each phone's chat
      (15-minute single-use code).
 
+## AI trip entry (Phase 1, branch `feature/ai-trip-entry`)
+
+A whole trip typed as one Telegram message ("ഇന്നലെ P1 ആലുവ to airport 45230
+45410 രാജു, Anoop 1500") is read by Gemini and fills in the usual entry.
+**Off unless `GEMINI_API_KEY` is set**; without it the bot behaves exactly as
+before. Code: `services/ai/gemini.js` (client), `services/ai/tripExtract.js`
+(prompt, schema, checks), `services/telegram/aiEntry.js` (when to try it),
+and `entry.startTripFromDraft` + the prefilled `goTo` in `entry.js`.
+
+- **Where it runs:** in `bot.handleMessage`, only for text that is not a
+  button, a menu word, a `/command` or an answer to an entry in progress, and
+  that looks like a trip (`aiEntry.looksLikeTrip`: digits, or 4+ words).
+- **The model only reads.** Vehicles, drivers and active contracts are shown
+  to it as short keys (`v1`, `d2`, `c1`) and it picks a key or none; an
+  unknown key is dropped. Every value is re-checked
+  (`tripExtract.cleanExtraction`: km run forwards, dates 2020 to today,
+  place length, money ranges) and anything doubtful is left out, so the entry
+  asks for it. Fares and salaries still come from `tripMath.js`, unless he
+  stated them (then manual, as when typed in the entry).
+- **Prefilled entry:** `flow.prefilled` makes `goTo` pass over steps the
+  draft already answers (`TRIP_STEPS`, `tripStepAnswered`) until the summary,
+  where the flag is dropped and editing works as always. **Nothing is saved
+  without his Save tap.** A contract named without a vehicle takes the
+  contract's vehicle; a distance only ("18 km") starts from the vehicle's last
+  reading; a passenger named without a phone is not asked for one.
+- **Fallback model:** when the main model is busy or slow (503 "high demand",
+  429, a timeout, no network, a 5xx), the call is tried once on
+  `GEMINI_FALLBACK_MODEL`. Each attempt waits `GEMINI_TIMEOUT_MS` (10 s), so
+  20 s at the very worst.
+- **Failures** (both models busy, a bad answer):
+  he is told "വായിക്കാൻ പറ്റിയില്ല", and gets the menu; ➕ ട്രിപ്പ് works as
+  always. A message the model says is not a trip gets the menu, as before.
+  60 reads per chat per day (in memory).
+- **Sent to Google:** the message, today's date, vehicle labels (short name +
+  plate + model), driver names and active contract names. No phone numbers,
+  no trip history, no money. On Google's free tier prompts may be used to
+  improve their products.
+- **Logged:** one `[ai] {...}` line per call (model, ms, tokens, outcome).
+  Never the message or the answer.
+- **Model:** `GEMINI_MODEL`, default `gemini-3.1-flash-lite`; fallback
+  `gemini-3.5-flash-lite` (both free tier, December 2026). Calls ask for
+  `thinkingLevel: low` (`GEMINI_THINKING`). Models are retired often; change
+  the env value, then run the eval.
+- **Eval results (2026-12-19, free tier):** `gemini-3.8-flash` timed out at
+  20 s on most messages and answered 503 "high demand" on others (Google's
+  dashboard showed the calls succeeding, just slowly: queueing, not our
+  code). `gemini-3.1-flash-lite`: 24 cases, trip / not-a-trip 100%, expected
+  fields 100%, 2 wrong guesses (an unlisted driver taken as the passenger;
+  "Raju allenkil Binu" taken as Raju), 1.4 s average, 4.2 s slowest, about
+  660 input + 90 output + 135 thinking tokens a message. The prompt then got
+  rules for both, and two new cases test the same rules in other words.
+  Rerun with those rules: **26 cases, every field right, no wrong guesses**,
+  1.4 s average, 3.0 s slowest, about 770 input + 90 output + 130 thinking
+  tokens a message. Saved runs: `evals/trip-extract/results/`.
+- **Eval:** `evals/trip-extract/cases.json` holds made-up messages (this repo
+  is public: no real names, phones or plates) with what a person would have
+  entered. `GEMINI_API_KEY=... node scripts/eval-trip-extract.js [--save]`
+  runs them against the real model and reports field accuracy, wrong
+  guesses and trip / not-a-trip accuracy. Run it after any prompt or model
+  change. Add real-world phrasings (anonymised) as they turn up.
+- No new APK needed: this is server and Telegram only.
+- Next phases (agreed plan): 2 voice notes, 3 photos (fuel bills,
+  certificates), 4 questions answered with tools, and throughout: how often
+  he corrects an AI-filled field before saving.
+
 ## Bill PDFs
 
 PDFKit 0.13. The shared layout is in **`services/pdf/kit.js`**. The documents
@@ -240,6 +305,11 @@ gitignored. `.env.example` lists the basics.
 | `PUBLIC_URL` | no | Overrides the webhook base URL. |
 | `API_SATHI_KEY` | for RC lookup | apisathi.in key; `test_` = sandbox, `live_` = real (costs money). |
 | `MIN_APP_LEVEL` | no | Oldest app level served; 0 or unset = off. |
+| `GEMINI_API_KEY` | for AI trip entry | Google AI Studio key. Unset = the feature is off. |
+| `GEMINI_MODEL` | no | Gemini model id, default `gemini-3.1-flash-lite`. |
+| `GEMINI_FALLBACK_MODEL` | no | Tried once when the first model is busy or slow; default `gemini-3.5-flash-lite`; `none` = off. |
+| `GEMINI_THINKING` | no | Gemini thinking level, default `low` (fast); `default` = the model's own (slow, `high`). |
+| `GEMINI_TIMEOUT_MS` | no | How long each Gemini attempt waits, default 10000. |
 | `TEST_MONGODB_URI` | tests only | Local test DB; the name must contain "test". |
 
 Old `.env` files may still hold `APIEXPRESS_API_KEY` and `RAPIDAPI_API_KEY`.
@@ -289,7 +359,7 @@ npm test
 TEST_MONGODB_URI=mongodb://127.0.0.1:27299/yathra-test npm test
 ```
 
-- `node:test`, files in `test/`. About **259 tests** pass with a local mongod.
+- `node:test`, files in `test/`. About **289 tests** pass with a local mongod.
   Each DB test file uses its own `-<suffix>` database and refuses a database
   whose name lacks "test".
 - Known flaky: 4 RC-lookup tests fail when run just after Kerala midnight with
