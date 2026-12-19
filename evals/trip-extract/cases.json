@@ -60,6 +60,10 @@
       {
         "_id": "con-plantation",
         "contractName": "Plantation Division 8"
+      },
+      {
+        "_id": "con-stjoseph",
+        "contractName": "സെന്റ് ജോസഫ്സ് സ്കൂൾ"
       }
     ]
   },
@@ -528,6 +532,29 @@
           "Biju"
         ],
         "fare": 700
+      }
+    },
+    {
+      "id": "voice-typed-contract-initial-place",
+      "text": "ഇന്ന് സെന്റ് ജോസഫ്സ് സ്കൂളിലെ ഓട്ടോ മോഡി മനോജ് ആയിരുന്നു ഡ്രൈവർ വണ്ടി P1 ആയിരുന്നു 300 രൂപ ഡ്രൈവർ ശമ്പളം കൊടുത്തു വണ്ടിയുടെ സ്റ്റാർട്ടിങ് കിലോമീറ്റർ 255 കിലോമീറ്റർ 285 ആയിരുന്നു വണ്ടി സ്റ്റാർട്ട് ചെയ്തത് വി കോട്ടയം ഗ്യാരേജ് ഗ്യാരേജിൽ നിന്നും അവസാനിച്ചത് സെന്റ് ജോസഫ്സ് സ്കൂളിലുമാണ്",
+      "expect": {
+        "isTrip": true,
+        "type": "contract",
+        "contractId": "con-stjoseph",
+        "vehicleId": "veh-p1",
+        "driverId": "drv-manoj",
+        "date": "2026-12-19",
+        "startKm": 255,
+        "endKm": 285,
+        "fromPlace": [
+          "വി കോട്ടയം ഗ്യാരേജ്",
+          "V Kottayam Garage"
+        ],
+        "toPlace": [
+          "സെന്റ് ജോസഫ്സ് സ്കൂൾ"
+        ],
+        "salary": 300,
+        "salaryPaid": true
       }
     }
   ]
