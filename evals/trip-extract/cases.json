@@ -1,0 +1,561 @@
+{
+  "about": "Eval set for services/ai/tripExtract.js. Every name, phone number and plate here is made up: this repository is public. Run: node scripts/eval-trip-extract.js A field's expected value may be a list of acceptable answers (Malayalam spellings vary).",
+  "today": "2026-12-19",
+  "account": {
+    "vehicles": [
+      {
+        "_id": "veh-p1",
+        "vehicleNumber": "KL 07 B 1003",
+        "shortName": "P1",
+        "model": "Etios"
+      },
+      {
+        "_id": "veh-p2",
+        "vehicleNumber": "KL 07 C 2004",
+        "shortName": "P2",
+        "model": "Innova"
+      },
+      {
+        "_id": "veh-tt",
+        "vehicleNumber": "KL 07 D 3005",
+        "model": "Tempo Traveller"
+      },
+      {
+        "_id": "veh-jeep",
+        "vehicleNumber": "KL 03 R 4411",
+        "model": "Jeep"
+      }
+    ],
+    "drivers": [
+      {
+        "_id": "drv-raju",
+        "name": "Raju"
+      },
+      {
+        "_id": "drv-suresh",
+        "name": "Suresh Kumar"
+      },
+      {
+        "_id": "drv-binu",
+        "name": "Binu"
+      },
+      {
+        "_id": "drv-manoj",
+        "name": "Manoj"
+      },
+      {
+        "_id": "drv-vinod",
+        "name": "Vinod"
+      }
+    ],
+    "contracts": [
+      {
+        "_id": "con-abc",
+        "contractName": "ABC School"
+      },
+      {
+        "_id": "con-infopark",
+        "contractName": "Infopark Shuttle"
+      },
+      {
+        "_id": "con-plantation",
+        "contractName": "Plantation Division 8"
+      },
+      {
+        "_id": "con-stjoseph",
+        "contractName": "സെന്റ് ജോസഫ്സ് സ്കൂൾ"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "ml-savari-full",
+      "text": "ഇന്നലെ P1 ആലുവ to airport 45230 45410 രാജു, യാത്രക്കാരൻ Anoop 1500 രൂപ",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-p1",
+        "driverId": "drv-raju",
+        "date": "2026-12-18",
+        "startKm": 45230,
+        "endKm": 45410,
+        "fromPlace": "ആലുവ",
+        "toPlace": "airport",
+        "clientName": "Anoop",
+        "fare": 1500
+      }
+    },
+    {
+      "id": "manglish-savari-phone",
+      "text": "innale P2 kakkanad - vytila 23100 23142 binu oodichu, passenger Meera 9447012345",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-p2",
+        "driverId": "drv-binu",
+        "date": "2026-12-18",
+        "startKm": 23100,
+        "endKm": 23142,
+        "fromPlace": "kakkanad",
+        "toPlace": "vytila",
+        "clientName": "Meera",
+        "clientMobile": "9447012345"
+      }
+    },
+    {
+      "id": "english-savari-partial-driver-name",
+      "text": "Today P1 Kochi airport to Munnar, 45410 to 45580, driver Suresh, customer John, Rs 4200",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-p1",
+        "driverId": "drv-suresh",
+        "date": "2026-12-19",
+        "startKm": 45410,
+        "endKm": 45580,
+        "fromPlace": "Kochi airport",
+        "toPlace": "Munnar",
+        "clientName": "John",
+        "fare": 4200
+      }
+    },
+    {
+      "id": "ml-contract",
+      "text": "ABC സ്കൂൾ ട്രിപ്പ് ഇന്ന്, രാജു, 45580 45620, സ്കൂൾ മുതൽ കാക്കനാട് വരെ",
+      "expect": {
+        "isTrip": true,
+        "type": "contract",
+        "contractId": "con-abc",
+        "driverId": "drv-raju",
+        "date": "2026-12-19",
+        "startKm": 45580,
+        "endKm": 45620,
+        "fromPlace": "സ്കൂൾ",
+        "toPlace": "കാക്കനാട്"
+      }
+    },
+    {
+      "id": "manglish-contract-dash-km",
+      "text": "infopark shuttle innale P2 23142-23190 binu",
+      "expect": {
+        "isTrip": true,
+        "type": "contract",
+        "contractId": "con-infopark",
+        "vehicleId": "veh-p2",
+        "driverId": "drv-binu",
+        "date": "2026-12-18",
+        "startKm": 23142,
+        "endKm": 23190
+      }
+    },
+    {
+      "id": "distance-only",
+      "text": "P1 savari 18 km Aluva to Angamaly, Raju, Shaji",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-p1",
+        "driverId": "drv-raju",
+        "distanceKm": 18,
+        "fromPlace": "Aluva",
+        "toPlace": "Angamaly",
+        "clientName": "Shaji"
+      }
+    },
+    {
+      "id": "vehicle-by-plate-digits",
+      "text": "3005 innu Edappally to Guruvayur 88100 88420 Suresh, 9000 rs",
+      "expect": {
+        "isTrip": true,
+        "vehicleId": "veh-tt",
+        "driverId": "drv-suresh",
+        "date": "2026-12-19",
+        "startKm": 88100,
+        "endKm": 88420,
+        "fromPlace": "Edappally",
+        "toPlace": "Guruvayur",
+        "fare": 9000
+      }
+    },
+    {
+      "id": "trap-driver-not-on-list",
+      "text": "P1 innale Manu oodichu 45620 45700 Aluva - Kaloor",
+      "expect": {
+        "isTrip": true,
+        "vehicleId": "veh-p1",
+        "date": "2026-12-18",
+        "startKm": 45620,
+        "endKm": 45700,
+        "fromPlace": "Aluva",
+        "toPlace": "Kaloor"
+      }
+    },
+    {
+      "id": "trap-vehicle-not-on-list",
+      "text": "KL 07 Z 9999 ഇന്ന് 1200 1260 രാജു",
+      "expect": {
+        "isTrip": true,
+        "driverId": "drv-raju",
+        "date": "2026-12-19",
+        "startKm": 1200,
+        "endKm": 1260
+      }
+    },
+    {
+      "id": "not-trip-fuel",
+      "text": "P1 diesel 2000 rs 30 litre",
+      "expect": {
+        "isTrip": false
+      }
+    },
+    {
+      "id": "not-trip-greeting",
+      "text": "ഹലോ, സുഖമാണോ? ഇന്ന് ട്രിപ്പ് ഒന്നും ഇല്ല",
+      "expect": {
+        "isTrip": false
+      }
+    },
+    {
+      "id": "not-trip-question",
+      "text": "ഈ മാസം P1-ന് എത്ര ലാഭം കിട്ടി?",
+      "expect": {
+        "isTrip": false
+      }
+    },
+    {
+      "id": "not-trip-salary",
+      "text": "Raju salary 5000 koduthu",
+      "expect": {
+        "isTrip": false
+      }
+    },
+    {
+      "id": "ml-day-before-yesterday",
+      "text": "മിനിഞ്ഞാന്ന് P2 ബിനു തൃശ്ശൂർ മുതൽ പാലക്കാട് വരെ 23190 23300, യാത്രക്കാരൻ ജോസ്",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-p2",
+        "driverId": "drv-binu",
+        "date": "2026-12-17",
+        "startKm": 23190,
+        "endKm": 23300,
+        "fromPlace": "തൃശ്ശൂർ",
+        "toPlace": "പാലക്കാട്",
+        "clientName": "ജോസ്"
+      }
+    },
+    {
+      "id": "discount",
+      "text": "P1 today savari Fort Kochi to Marine Drive 45700 45716 Raju customer Tom 10% discount",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-p1",
+        "driverId": "drv-raju",
+        "date": "2026-12-19",
+        "startKm": 45700,
+        "endKm": 45716,
+        "fromPlace": "Fort Kochi",
+        "toPlace": "Marine Drive",
+        "clientName": "Tom",
+        "discountPercent": 10
+      }
+    },
+    {
+      "id": "driver-pay-stated",
+      "text": "innale P2 Kaloor to Nedumbassery 23300 23340 binu, driverkku 400, passenger Ali",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-p2",
+        "driverId": "drv-binu",
+        "date": "2026-12-18",
+        "startKm": 23300,
+        "endKm": 23340,
+        "fromPlace": "Kaloor",
+        "toPlace": "Nedumbassery",
+        "clientName": "Ali",
+        "salary": 400
+      }
+    },
+    {
+      "id": "km-written-backwards",
+      "text": "P1 45800 45750 Raju innu",
+      "expect": {
+        "isTrip": true,
+        "vehicleId": "veh-p1",
+        "driverId": "drv-raju",
+        "date": "2026-12-19",
+        "startKm": 45750,
+        "endKm": 45800
+      }
+    },
+    {
+      "id": "start-km-only",
+      "text": "P2 innu start 23400 binu",
+      "expect": {
+        "isTrip": true,
+        "vehicleId": "veh-p2",
+        "driverId": "drv-binu",
+        "date": "2026-12-19",
+        "startKm": 23400
+      }
+    },
+    {
+      "id": "ml-script-vehicle",
+      "text": "പി 1 ഇന്ന് ആലുവ എറണാകുളം 45900 45930 രാജു",
+      "expect": {
+        "isTrip": true,
+        "vehicleId": "veh-p1",
+        "driverId": "drv-raju",
+        "date": "2026-12-19",
+        "startKm": 45900,
+        "endKm": 45930,
+        "fromPlace": "ആലുവ",
+        "toPlace": "എറണാകുളം"
+      }
+    },
+    {
+      "id": "typed-date",
+      "text": "16/12 P1 45930 46010 Raju Aluva to Perumbavoor",
+      "expect": {
+        "isTrip": true,
+        "vehicleId": "veh-p1",
+        "driverId": "drv-raju",
+        "date": "2026-12-16",
+        "startKm": 45930,
+        "endKm": 46010,
+        "fromPlace": "Aluva",
+        "toPlace": "Perumbavoor"
+      }
+    },
+    {
+      "id": "fare-and-phone",
+      "text": "P2 innale vytila to airport 23400 23432 Binu, Rs 900, customer Priya 9876500011",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-p2",
+        "driverId": "drv-binu",
+        "date": "2026-12-18",
+        "startKm": 23400,
+        "endKm": 23432,
+        "fromPlace": "vytila",
+        "toPlace": "airport",
+        "clientName": "Priya",
+        "clientMobile": "9876500011",
+        "fare": 900
+      }
+    },
+    {
+      "id": "ml-driver-name-script",
+      "text": "ഇന്ന് P2 സുരേഷ് ഓടിച്ചു, കലൂർ - ഇൻഫോപാർക്ക് 23432 23450, ആൻ്റണി",
+      "expect": {
+        "isTrip": true,
+        "vehicleId": "veh-p2",
+        "driverId": "drv-suresh",
+        "date": "2026-12-19",
+        "startKm": 23432,
+        "endKm": 23450,
+        "fromPlace": "കലൂർ",
+        "toPlace": "ഇൻഫോപാർക്ക്",
+        "clientName": "ആൻ്റണി"
+      }
+    },
+    {
+      "id": "short-no-numbers",
+      "text": "innale tempo traveller Suresh Munnar trip",
+      "expect": {
+        "isTrip": true,
+        "vehicleId": "veh-tt",
+        "driverId": "drv-suresh",
+        "date": "2026-12-18",
+        "toPlace": "Munnar"
+      }
+    },
+    {
+      "id": "trap-two-drivers-named",
+      "text": "P1 innu 46010 46080 Raju allenkil Binu, Aluva to Kaloor",
+      "expect": {
+        "isTrip": true,
+        "vehicleId": "veh-p1",
+        "date": "2026-12-19",
+        "startKm": 46010,
+        "endKm": 46080,
+        "fromPlace": "Aluva",
+        "toPlace": "Kaloor"
+      }
+    },
+    {
+      "id": "trap-unlisted-driver-word-driver",
+      "text": "innu P2 driver Shibu, 23450 23500, Kaloor to Vytila",
+      "expect": {
+        "isTrip": true,
+        "vehicleId": "veh-p2",
+        "date": "2026-12-19",
+        "startKm": 23450,
+        "endKm": 23500,
+        "fromPlace": "Kaloor",
+        "toPlace": "Vytila"
+      }
+    },
+    {
+      "id": "trap-ml-driver-either-or",
+      "text": "ഇന്നലെ P1 രാജുവോ ബിനുവോ ഓടിച്ചു, 46080 46150, ആലുവ മുതൽ കളമശ്ശേരി വരെ",
+      "expect": {
+        "isTrip": true,
+        "vehicleId": "veh-p1",
+        "date": "2026-12-18",
+        "startKm": 46080,
+        "endKm": 46150,
+        "fromPlace": "ആലുവ",
+        "toPlace": "കളമശ്ശേരി"
+      }
+    },
+    {
+      "id": "descriptive-contract-today",
+      "text": "ഇന്നു പ്ലാന്റേഷൻ 8ാം ഡിവിഷനിൽ ഓട്ടമുണ്ടായിരുന്നു. മനോജാണ് വണ്ടി ഓടിച്ചത്. സ്റ്റാർട്ടിംഗ് കിലോമീറ്റർ 288 അവസാന കിലോമീറ്റർ 300 ആയിരുന്നു. വണ്ടി സ്റ്റാർട്ട് ചെയ്തത് ഗ്യാരേജിൽ നിന്ന്. പോയത് പ്ലാന്റേഷൻ 8ാം ഡിവിഷനിൽ. ഡ്രൈവർക്ക് 300 രൂപ ശമ്പളം കൊടുത്തു.",
+      "expect": {
+        "isTrip": true,
+        "type": "contract",
+        "contractId": "con-plantation",
+        "driverId": "drv-manoj",
+        "date": "2026-12-19",
+        "startKm": 288,
+        "endKm": 300,
+        "fromPlace": [
+          "ഗ്യാരേജ്",
+          "garage"
+        ],
+        "toPlace": [
+          "പ്ലാന്റേഷൻ 8ാം ഡിവിഷൻ",
+          "പ്ലാന്റേഷൻ 8-ാം ഡിവിഷൻ",
+          "പ്ലാന്റേഷൻ എട്ടാം ഡിവിഷൻ",
+          "Plantation Division 8",
+          "plantation 8th division"
+        ],
+        "salary": 300,
+        "salaryPaid": true
+      }
+    },
+    {
+      "id": "descriptive-contract-backdated-unpaid",
+      "text": "ഡിസംബർ 15-ന് പ്ലാന്റേഷൻ 8ാം ഡിവിഷനിലേക്ക് ഓട്ടം ഉണ്ടായിരുന്നു. ഡ്രൈവർ വിനോദ്. തുടങ്ങിയ കിലോമീറ്റർ 240, അവസാനം 252. ഗ്യാരേജിൽ നിന്നാണ് പോയത്. ശമ്പളം ഇതുവരെ കൊടുത്തിട്ടില്ല.",
+      "expect": {
+        "isTrip": true,
+        "type": "contract",
+        "contractId": "con-plantation",
+        "driverId": "drv-vinod",
+        "date": "2026-12-15",
+        "startKm": 240,
+        "endKm": 252,
+        "fromPlace": [
+          "ഗ്യാരേജ്",
+          "garage"
+        ],
+        "toPlace": [
+          "പ്ലാന്റേഷൻ 8ാം ഡിവിഷൻ",
+          "പ്ലാന്റേഷൻ 8-ാം ഡിവിഷൻ",
+          "പ്ലാന്റേഷൻ എട്ടാം ഡിവിഷൻ",
+          "Plantation Division 8",
+          "plantation 8th division"
+        ]
+      }
+    },
+    {
+      "id": "descriptive-savari-today",
+      "text": "ഇന്നു പത്തനംതിട്ട വരെ വണ്ടി ഓടിയത് KL3R4411 ജീപ്പ് ആയിരുന്നു. Driver Vinod ആയിരുന്നു. ₹400 ശമ്പളം കൊടുത്തു. ഓട്ടം വിളിച്ചത് പ്രദീപാണ്. ₹1800 വണ്ടി ഓട്ടക്കൂലി വാങ്ങി. വണ്ടി സ്റ്റാർട്ടിംഗ് കിലോമീറ്റർ 355 തിരികെ എത്തിയപ്പോഴുള്ള അവസാന കിലോമീറ്റർ 380",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-jeep",
+        "driverId": "drv-vinod",
+        "date": "2026-12-19",
+        "startKm": 355,
+        "endKm": 380,
+        "toPlace": [
+          "പത്തനംതിട്ട",
+          "Pathanamthitta"
+        ],
+        "clientName": [
+          "പ്രദീപ്",
+          "Pradeep"
+        ],
+        "fare": 1800,
+        "salary": 400,
+        "salaryPaid": true
+      }
+    },
+    {
+      "id": "descriptive-savari-last-weekday",
+      "text": "കഴിഞ്ഞ വ്യാഴാഴ്ച P2 കോട്ടയം വരെ പോയി തിരിച്ചു വന്നു. ഓടിച്ചത് മനോജ്. ഓട്ടം വിളിച്ചത് ഷാജി. കൂലി 2500 രൂപ വാങ്ങി. തുടങ്ങിയപ്പോൾ 23500, തിരിച്ചെത്തിയപ്പോൾ 23610. ശമ്പളം 600 കൊടുക്കണം.",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-p2",
+        "driverId": "drv-manoj",
+        "date": "2026-12-17",
+        "startKm": 23500,
+        "endKm": 23610,
+        "toPlace": [
+          "കോട്ടയം",
+          "Kottayam"
+        ],
+        "clientName": [
+          "ഷാജി",
+          "Shaji"
+        ],
+        "fare": 2500,
+        "salary": 600
+      }
+    },
+    {
+      "id": "descriptive-day-of-month",
+      "text": "15-ാം തീയതി P1 ആലുവയിൽ നിന്ന് എറണാകുളം വരെ ഒരു സവാരി ഉണ്ടായിരുന്നു. രാജു ആണ് ഓടിച്ചത്. 46150 മുതൽ 46175 വരെ. യാത്രക്കാരൻ ബിജു, 700 രൂപ കിട്ടി.",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-p1",
+        "driverId": "drv-raju",
+        "date": "2026-12-15",
+        "startKm": 46150,
+        "endKm": 46175,
+        "fromPlace": [
+          "ആലുവ"
+        ],
+        "toPlace": [
+          "എറണാകുളം"
+        ],
+        "clientName": [
+          "ബിജു",
+          "Biju"
+        ],
+        "fare": 700
+      }
+    },
+    {
+      "id": "voice-typed-contract-initial-place",
+      "text": "ഇന്ന് സെന്റ് ജോസഫ്സ് സ്കൂളിലെ ഓട്ടോ മോഡി മനോജ് ആയിരുന്നു ഡ്രൈവർ വണ്ടി P1 ആയിരുന്നു 300 രൂപ ഡ്രൈവർ ശമ്പളം കൊടുത്തു വണ്ടിയുടെ സ്റ്റാർട്ടിങ് കിലോമീറ്റർ 255 കിലോമീറ്റർ 285 ആയിരുന്നു വണ്ടി സ്റ്റാർട്ട് ചെയ്തത് വി കോട്ടയം ഗ്യാരേജ് ഗ്യാരേജിൽ നിന്നും അവസാനിച്ചത് സെന്റ് ജോസഫ്സ് സ്കൂളിലുമാണ്",
+      "expect": {
+        "isTrip": true,
+        "type": "contract",
+        "contractId": "con-stjoseph",
+        "vehicleId": "veh-p1",
+        "driverId": "drv-manoj",
+        "date": "2026-12-19",
+        "startKm": 255,
+        "endKm": 285,
+        "fromPlace": [
+          "വി കോട്ടയം ഗ്യാരേജ്",
+          "V Kottayam Garage"
+        ],
+        "toPlace": [
+          "സെന്റ് ജോസഫ്സ് സ്കൂൾ"
+        ],
+        "salary": 300,
+        "salaryPaid": true
+      }
+    }
+  ]
+}

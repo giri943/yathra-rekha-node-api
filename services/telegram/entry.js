@@ -288,6 +288,82 @@ async function startTrip(link, chatId, startedBy) {
   return ask(link, chatId);
 }
 
+/**
+ * A trip begun from his own words (../ai/tripExtract.js): the [draft]'s
+ * answers are filled in, and the entry asks only for what is still missing,
+ * then shows the usual summary to check and save. [notice]: a message to
+ * tidy away with the steps (the "reading your message" note).
+ */
+async function startTripFromDraft(link, chatId, draft, { startedBy, notice } = {}) {
+  const userId = link.userId;
+  const data = {};
+  const [contract, vehicle, driver] = await Promise.all([
+    draft.contractId ? findOwned(Contract, userId, draft.contractId) : null,
+    findOwned(Vehicle, userId, draft.vehicleId),
+    findOwned(Driver, userId, draft.driverId)
+  ]);
+
+  if (draft.type) data.type = draft.type;
+  if (contract && contract.contractEndDate >= startOfToday()) {
+    // As tapping the contract would.
+    Object.assign(data, {
+      type: 'contract',
+      contractId: String(contract._id),
+      contractVehicleId: contract.vehicleId ? String(contract.vehicleId) : null,
+      fare: Math.round(contract.rate),
+      fareKnown: true,
+      clientName: contract.contractName,
+      clientMobile: contract.contactPhone || null
+    });
+  }
+  if (vehicle) data.vehicleId = String(vehicle._id);
+  // A contract trip with no vehicle named: the contract's own (changeable
+  // from the summary, for a day another vehicle stands in).
+  else if (data.contractVehicleId) data.vehicleId = data.contractVehicleId;
+  if (driver) data.driverId = String(driver._id);
+  if (draft.date) data.date = draft.date;
+
+  if (typeof draft.startKm === 'number') data.startKm = draft.startKm;
+  if (typeof draft.endKm === 'number') data.endKm = draft.endKm;
+  // Only the distance: from where the vehicle's meter last stood.
+  if (draft.distanceKm && data.vehicleId && typeof data.startKm !== 'number') {
+    const last = await lastEndKm(userId, data.vehicleId);
+    if (typeof last === 'number') {
+      data.startKm = last;
+      data.endKm = last + draft.distanceKm;
+    }
+  }
+  if (draft.fromPlace) data.fromPlace = draft.fromPlace;
+  if (draft.toPlace) data.toPlace = draft.toPlace;
+
+  if (data.type !== 'contract') {
+    if (draft.clientName) {
+      data.clientName = draft.clientName;
+      // Named without a phone: not asked again (the summary shows the trip).
+      data.clientMobile = draft.clientMobile || null;
+    }
+    if (typeof draft.fare === 'number') {
+      data.fare = draft.fare;
+      data.fareKnown = true;
+      data.fareManual = true;
+    }
+    if (typeof draft.discountPercent === 'number') data.discountPercent = draft.discountPercent;
+  }
+  if (typeof draft.salary === 'number') {
+    data.salary = draft.salary;
+    data.salaryManual = true;
+  }
+  // "ശമ്പളം കൊടുത്തു": saved as paid, so the 7 PM salary message leaves it out.
+  if (draft.salaryPaid === true) data.salaryPaid = true;
+  if (draft.notes) data.notes = draft.notes;
+
+  link.flow = newFlow('trip', 'type', startedBy);
+  link.flow.data = data;
+  link.flow.prefilled = true;
+  track(link.flow, notice);
+  return goTo(link, chatId, 'type');
+}
+
 async function startExpense(link, chatId, startedBy) {
   link.flow = newFlow('expense', 'category', startedBy);
   return ask(link, chatId);
@@ -298,9 +374,53 @@ async function startSearch(link, chatId, startedBy) {
   return ask(link, chatId);
 }
 
-/** Moves to [step] and asks for it. */
+/**
+ * A trip's steps in the order a fresh entry asks them, for an entry begun
+ * with some answers already given (read from his message: ../ai). Steps not
+ * listed (a new driver's name, a typed date, the discount...) are only
+ * reached on purpose and are never skipped.
+ */
+const TRIP_STEPS = ['type', 'contract', 'vehicle', 'driver', 'date', 'startKm', 'endKm',
+  'fromPlace', 'toPlace', 'clientName', 'clientPhone', 'fare'];
+
+/** Whether a trip draft already answers [step]. */
+function tripStepAnswered(step, data) {
+  switch (step) {
+    case 'type': return Boolean(data.type);
+    case 'contract': return data.type !== 'contract' || Boolean(data.contractId);
+    case 'vehicle': return Boolean(data.vehicleId);
+    case 'driver': return Boolean(data.driverId);
+    case 'date': return Boolean(data.date);
+    case 'startKm': return typeof data.startKm === 'number';
+    case 'endKm': return typeof data.endKm === 'number' &&
+      (typeof data.startKm !== 'number' || data.endKm > data.startKm);
+    case 'fromPlace': return Boolean(data.fromPlace);
+    case 'toPlace': return Boolean(data.toPlace);
+    case 'clientName': return Boolean(data.clientName);
+    // null is "no phone"; only a key never set is unanswered.
+    case 'clientPhone': return data.type === 'contract' || data.clientMobile !== undefined;
+    case 'fare': return data.type === 'contract' || typeof data.fare === 'number';
+    default: return false;
+  }
+}
+
+/** The first step a trip draft still needs, or 'summary'. */
+const firstOpenTripStep = (data) => TRIP_STEPS.find((s) => !tripStepAnswered(s, data)) || 'summary';
+
+/**
+ * Moves to [step] and asks for it. In an entry begun from his message, a
+ * step already answered is passed over for the next one still open, until
+ * the summary; from there on (changing something) every step is asked.
+ */
 async function goTo(link, chatId, step) {
-  link.flow.step = step;
+  const flow = link.flow;
+  if (flow.prefilled && flow.kind === 'trip' && (step === 'summary' || tripStepAnswered(step, flow.data))) {
+    step = firstOpenTripStep(flow.data);
+    // A savari fare: worked out from the km and the vehicle's rates, or asked.
+    if (step === 'fare') return afterClient(link, chatId);
+  }
+  if (step === 'summary') delete flow.prefilled;
+  flow.step = step;
   return ask(link, chatId);
 }
 
@@ -326,9 +446,14 @@ async function lastRoute(userId, data) {
 const afterRoute = (link, chatId) =>
   goTo(link, chatId, link.flow.data.clientName ? 'summary' : 'clientName');
 
-/** After the client (savari): the fare from the km, or asked for. */
+/**
+ * After the client (savari): the fare from the km, or asked for. A fare he
+ * already stated (in his message, read by AI) stays: only a fare nobody gave
+ * is worked out.
+ */
 async function afterClient(link, chatId) {
   const data = link.flow.data;
+  if (data.fareManual && typeof data.fare === 'number') return goTo(link, chatId, 'summary');
   const vehicle = await vehicleWithRates(link.userId, data.vehicleId);
   const rates = math.vehicleRates(vehicle);
   const distance = data.endKm - data.startKm;
@@ -1322,6 +1447,7 @@ module.exports = {
   FLOW_MINUTES,
   flowAlive,
   startTrip,
+  startTripFromDraft,
   startExpense,
   startSearch,
   handleText,

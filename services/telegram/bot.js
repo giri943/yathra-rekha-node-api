@@ -27,6 +27,7 @@ const { businessNow } = require('../../utils/clock');
 const { normaliseName } = require('../../utils/names');
 const { safeSend, sendToChats, safeEdit, safeEditMarkup } = require('./send');
 const entry = require('./entry');
+const aiEntry = require('./aiEntry');
 const vehicles = require('./vehicles');
 const apiSathi = require('../apiSathi');
 const ef = require('./entryFormat');
@@ -663,6 +664,8 @@ async function handleMessage(message) {
     '/salary': 'salary', '/documents': 'documents'
   }[text];
   if (item) return menuItem(link, chatId, item, message.message_id);
+  // A whole trip typed as one message, read by AI (only when it is set up).
+  if (!wantsMenu && !text.startsWith('/') && await aiEntry.tryTripFromText(link, chatId, text, message.message_id)) return null;
   // "hi", or anything else: say hello and show what can be done.
   return entry.sendMenu(chatId, fmt.firstName(fmt.chatName(message.from || message.chat)), fmt.QUICK_KEYBOARD);
 }
