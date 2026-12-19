@@ -1,5 +1,5 @@
 {
-  "about": "Eval set for services/ai/tripExtract.js. Every name, phone number and plate here is made up: this repository is public. Run: node scripts/eval-trip-extract.js",
+  "about": "Eval set for services/ai/tripExtract.js. Every name, phone number and plate here is made up: this repository is public. Run: node scripts/eval-trip-extract.js A field's expected value may be a list of acceptable answers (Malayalam spellings vary).",
   "today": "2026-12-19",
   "account": {
     "vehicles": [
@@ -19,6 +19,11 @@
         "_id": "veh-tt",
         "vehicleNumber": "KL 07 D 3005",
         "model": "Tempo Traveller"
+      },
+      {
+        "_id": "veh-jeep",
+        "vehicleNumber": "KL 03 R 4411",
+        "model": "Jeep"
       }
     ],
     "drivers": [
@@ -33,6 +38,14 @@
       {
         "_id": "drv-binu",
         "name": "Binu"
+      },
+      {
+        "_id": "drv-manoj",
+        "name": "Manoj"
+      },
+      {
+        "_id": "drv-vinod",
+        "name": "Vinod"
       }
     ],
     "contracts": [
@@ -43,6 +56,10 @@
       {
         "_id": "con-infopark",
         "contractName": "Infopark Shuttle"
+      },
+      {
+        "_id": "con-plantation",
+        "contractName": "Plantation Division 8"
       }
     ]
   },
@@ -390,6 +407,127 @@
         "endKm": 46150,
         "fromPlace": "ആലുവ",
         "toPlace": "കളമശ്ശേരി"
+      }
+    },
+    {
+      "id": "descriptive-contract-today",
+      "text": "ഇന്നു പ്ലാന്റേഷൻ 8ാം ഡിവിഷനിൽ ഓട്ടമുണ്ടായിരുന്നു. മനോജാണ് വണ്ടി ഓടിച്ചത്. സ്റ്റാർട്ടിംഗ് കിലോമീറ്റർ 288 അവസാന കിലോമീറ്റർ 300 ആയിരുന്നു. വണ്ടി സ്റ്റാർട്ട് ചെയ്തത് ഗ്യാരേജിൽ നിന്ന്. പോയത് പ്ലാന്റേഷൻ 8ാം ഡിവിഷനിൽ. ഡ്രൈവർക്ക് 300 രൂപ ശമ്പളം കൊടുത്തു.",
+      "expect": {
+        "isTrip": true,
+        "type": "contract",
+        "contractId": "con-plantation",
+        "driverId": "drv-manoj",
+        "date": "2026-12-19",
+        "startKm": 288,
+        "endKm": 300,
+        "fromPlace": [
+          "ഗ്യാരേജ്",
+          "garage"
+        ],
+        "toPlace": [
+          "പ്ലാന്റേഷൻ 8ാം ഡിവിഷൻ",
+          "പ്ലാന്റേഷൻ 8-ാം ഡിവിഷൻ",
+          "പ്ലാന്റേഷൻ എട്ടാം ഡിവിഷൻ",
+          "Plantation Division 8",
+          "plantation 8th division"
+        ],
+        "salary": 300,
+        "salaryPaid": true
+      }
+    },
+    {
+      "id": "descriptive-contract-backdated-unpaid",
+      "text": "ഡിസംബർ 15-ന് പ്ലാന്റേഷൻ 8ാം ഡിവിഷനിലേക്ക് ഓട്ടം ഉണ്ടായിരുന്നു. ഡ്രൈവർ വിനോദ്. തുടങ്ങിയ കിലോമീറ്റർ 240, അവസാനം 252. ഗ്യാരേജിൽ നിന്നാണ് പോയത്. ശമ്പളം ഇതുവരെ കൊടുത്തിട്ടില്ല.",
+      "expect": {
+        "isTrip": true,
+        "type": "contract",
+        "contractId": "con-plantation",
+        "driverId": "drv-vinod",
+        "date": "2026-12-15",
+        "startKm": 240,
+        "endKm": 252,
+        "fromPlace": [
+          "ഗ്യാരേജ്",
+          "garage"
+        ],
+        "toPlace": [
+          "പ്ലാന്റേഷൻ 8ാം ഡിവിഷൻ",
+          "പ്ലാന്റേഷൻ 8-ാം ഡിവിഷൻ",
+          "പ്ലാന്റേഷൻ എട്ടാം ഡിവിഷൻ",
+          "Plantation Division 8",
+          "plantation 8th division"
+        ]
+      }
+    },
+    {
+      "id": "descriptive-savari-today",
+      "text": "ഇന്നു പത്തനംതിട്ട വരെ വണ്ടി ഓടിയത് KL3R4411 ജീപ്പ് ആയിരുന്നു. Driver Vinod ആയിരുന്നു. ₹400 ശമ്പളം കൊടുത്തു. ഓട്ടം വിളിച്ചത് പ്രദീപാണ്. ₹1800 വണ്ടി ഓട്ടക്കൂലി വാങ്ങി. വണ്ടി സ്റ്റാർട്ടിംഗ് കിലോമീറ്റർ 355 തിരികെ എത്തിയപ്പോഴുള്ള അവസാന കിലോമീറ്റർ 380",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-jeep",
+        "driverId": "drv-vinod",
+        "date": "2026-12-19",
+        "startKm": 355,
+        "endKm": 380,
+        "toPlace": [
+          "പത്തനംതിട്ട",
+          "Pathanamthitta"
+        ],
+        "clientName": [
+          "പ്രദീപ്",
+          "Pradeep"
+        ],
+        "fare": 1800,
+        "salary": 400,
+        "salaryPaid": true
+      }
+    },
+    {
+      "id": "descriptive-savari-last-weekday",
+      "text": "കഴിഞ്ഞ വ്യാഴാഴ്ച P2 കോട്ടയം വരെ പോയി തിരിച്ചു വന്നു. ഓടിച്ചത് മനോജ്. ഓട്ടം വിളിച്ചത് ഷാജി. കൂലി 2500 രൂപ വാങ്ങി. തുടങ്ങിയപ്പോൾ 23500, തിരിച്ചെത്തിയപ്പോൾ 23610. ശമ്പളം 600 കൊടുക്കണം.",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-p2",
+        "driverId": "drv-manoj",
+        "date": "2026-12-17",
+        "startKm": 23500,
+        "endKm": 23610,
+        "toPlace": [
+          "കോട്ടയം",
+          "Kottayam"
+        ],
+        "clientName": [
+          "ഷാജി",
+          "Shaji"
+        ],
+        "fare": 2500,
+        "salary": 600
+      }
+    },
+    {
+      "id": "descriptive-day-of-month",
+      "text": "15-ാം തീയതി P1 ആലുവയിൽ നിന്ന് എറണാകുളം വരെ ഒരു സവാരി ഉണ്ടായിരുന്നു. രാജു ആണ് ഓടിച്ചത്. 46150 മുതൽ 46175 വരെ. യാത്രക്കാരൻ ബിജു, 700 രൂപ കിട്ടി.",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-p1",
+        "driverId": "drv-raju",
+        "date": "2026-12-15",
+        "startKm": 46150,
+        "endKm": 46175,
+        "fromPlace": [
+          "ആലുവ"
+        ],
+        "toPlace": [
+          "എറണാകുളം"
+        ],
+        "clientName": [
+          "ബിജു",
+          "Biju"
+        ],
+        "fare": 700
       }
     }
   ]

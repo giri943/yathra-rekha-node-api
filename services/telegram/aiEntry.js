@@ -45,7 +45,8 @@ function underLimit(chatId) {
  */
 function looksLikeTrip(text) {
   const t = String(text || '').trim();
-  if (t.length < 8 || t.length > 600) return false;
+  // Up to a few sentences telling the day's trip.
+  if (t.length < 8 || t.length > 1500) return false;
   return /\d{2,}/.test(t) || t.split(/\s+/).length >= 4;
 }
 

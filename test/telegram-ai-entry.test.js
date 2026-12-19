@@ -316,6 +316,36 @@ test('Telegram: a trip typed as one message, read by AI', { skip }, async (t) =>
     process.env.GEMINI_API_KEY = 'test-key';
   });
 
+  await t.test('a fare and paid salary he stated survive the questions asked after them', async () => {
+    await reset();
+    answer = { isTrip: true };
+    await say('probe 12345 67890');
+    const lists = shown();
+    await reset();
+    // No customer name read, so the name and phone are asked: the fare he
+    // gave must not be replaced by the one worked out from the km.
+    answer = {
+      isTrip: true, tripType: 'savari', vehicleKey: lists.vehicles.find((v) => v.text.includes('P1')).key,
+      driverKey: lists.drivers.find((d) => d.text.includes('Raju')).key, date: day(0),
+      startKm: 13000, endKm: 13025, fromPlace: 'Garage', toPlace: 'Pathanamthitta',
+      fare: 1800, driverSalary: 400, driverSalaryPaid: true
+    };
+    await say('ഇന്നു പത്തനംതിട്ട വരെ ... ₹1800 ഓട്ടക്കൂലി വാങ്ങി, ₹400 ശമ്പളം കൊടുത്തു');
+    assert.equal((await flowOf()).step, 'clientName');
+    await say('Pradeep');
+    assert.equal((await flowOf()).step, 'clientPhone');
+    await say('ഇല്ല');
+    const flow = await flowOf();
+    assert.equal(flow.step, 'summary');
+    assert.equal(flow.data.fare, 1800);
+    await tap('സേവ് ചെയ്യുക');
+    const trip = await Trip.findOne({ clientName: 'Pradeep' }).lean();
+    assert.equal(trip.tripRate, 1800, 'his fare, not the km fare (25 km would be ₹800)');
+    assert.equal(trip.driverSalary, 400);
+    assert.equal(trip.isDriverSalaryManual, true);
+    assert.equal(trip.driverSalaryPaid, true, 'paid, so the 7 PM salary message leaves it out');
+  });
+
   await t.test('every message was valid Telegram HTML', () => {
     assert.deepEqual(htmlErrors, []);
   });

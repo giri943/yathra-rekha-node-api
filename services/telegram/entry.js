@@ -353,6 +353,8 @@ async function startTripFromDraft(link, chatId, draft, { startedBy, notice } = {
     data.salary = draft.salary;
     data.salaryManual = true;
   }
+  // "ശമ്പളം കൊടുത്തു": saved as paid, so the 7 PM salary message leaves it out.
+  if (draft.salaryPaid === true) data.salaryPaid = true;
   if (draft.notes) data.notes = draft.notes;
 
   link.flow = newFlow('trip', 'type', startedBy);
@@ -444,9 +446,14 @@ async function lastRoute(userId, data) {
 const afterRoute = (link, chatId) =>
   goTo(link, chatId, link.flow.data.clientName ? 'summary' : 'clientName');
 
-/** After the client (savari): the fare from the km, or asked for. */
+/**
+ * After the client (savari): the fare from the km, or asked for. A fare he
+ * already stated (in his message, read by AI) stays: only a fare nobody gave
+ * is worked out.
+ */
 async function afterClient(link, chatId) {
   const data = link.flow.data;
+  if (data.fareManual && typeof data.fare === 'number') return goTo(link, chatId, 'summary');
   const vehicle = await vehicleWithRates(link.userId, data.vehicleId);
   const rates = math.vehicleRates(vehicle);
   const distance = data.endKm - data.startKm;

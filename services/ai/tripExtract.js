@@ -40,7 +40,8 @@ const TRIP_SCHEMA = {
     clientMobile: { type: 'string', description: 'Passenger phone number, digits only.' },
     fare: { type: 'number', description: 'Amount charged to the customer, in rupees.' },
     discountPercent: { type: 'number' },
-    driverSalary: { type: 'number', description: 'Amount paid to the driver for this trip, in rupees, only if stated.' },
+    driverSalary: { type: 'number', description: 'Driver pay for this trip, in rupees, only if stated.' },
+    driverSalaryPaid: { type: 'boolean', description: 'True only if the message says the driver was already paid for this trip (ശമ്പളം കൊടുത്തു).' },
     notes: { type: 'string', description: 'Anything else worth keeping that fits no other field.' }
   },
   required: ['isTrip']
@@ -53,25 +54,35 @@ const dayString = (d) =>
 
 const SYSTEM = `You read messages sent to the Telegram bot of a small taxi (vehicle hire) business in Kerala, India, and extract one trip.
 
-Messages are in Malayalam, Manglish (Malayalam in English letters) or English, often mixed, short and informal. Typical words:
-- ഇന്ന് / innu = today, ഇന്നലെ / innale = yesterday, മിനിഞ്ഞാന്ന് = day before yesterday
+Messages are in Malayalam, Manglish (Malayalam in English letters) or English, often mixed. Some are a few words; others are several sentences telling the day's trip, with the facts in any order. Read the whole message before answering.
+
+Words you will see:
+- ഇന്ന് / ഇന്നു / innu = today, ഇന്നലെ / innale = yesterday, മിനിഞ്ഞാന്ന് = day before yesterday
+- ഓട്ടം / ഓട്ടമുണ്ടായിരുന്നു / ട്രിപ്പ് = a trip (a hire); വണ്ടി = the vehicle
 - മുതൽ ... വരെ, "to", "ടു", "-" between two places = from ... to; the same between two numbers = start km to end km
-- കി.മീ / km = kilometres, രൂപ / rs / ₹ = rupees, ഡ്രൈവർക്ക് = to the driver, കിഴിവ് = discount
-- സവാരി / savari = a one-off hire for a passenger; കരാർ / contract = a regular contract trip (a school, a company)
+- സ്റ്റാർട്ടിംഗ് കിലോമീറ്റർ / തുടങ്ങിയ കി.മീ / തുടങ്ങിയപ്പോൾ = startKm; അവസാന കിലോമീറ്റർ / തീർന്ന / തിരികെ എത്തിയപ്പോൾ / തിരിച്ചെത്തിയപ്പോൾ = endKm
+- ഓടിച്ചത് / ഓടിച്ചു / oodichu / Driver = who drove
+- ഓട്ടം വിളിച്ചത് X / X വിളിച്ചു / യാത്രക്കാരൻ / പാർട്ടി / customer = the customer (clientName)
+- ഓട്ടക്കൂലി / വണ്ടിക്കൂലി / കൂലി / വാടക / വാങ്ങി / ചാർജ് = the fare charged to the customer
+- ശമ്പളം / ബാറ്റ / bata / ഡ്രൈവർക്ക് = the driver's pay (driverSalary). കൊടുത്തു / koduthu / paid = already paid (driverSalaryPaid true). കൊടുക്കണം / കൊടുത്തില്ല / കൊടുത്തിട്ടില്ല = not paid yet (leave driverSalaryPaid out)
+- കി.മീ / km = kilometres, രൂപ / rs / ₹ = rupees, കിഴിവ് = discount
+- സവാരി / savari = a one-off hire for a customer; കരാർ / contract = a regular contract trip
 
 Two kinds of trip:
-- contract: for one of the CONTRACTS listed. Pick its key only when the message names it (in any script or spelling).
-- savari: a one-off trip for a passenger. Usually has a passenger name, sometimes a fare.
+- contract: for one of the CONTRACTS listed. Pick its key when the message names that contract or the place it is for, in any script, spelling, word order or ordinal form ("പ്ലാന്റേഷൻ 8ാം ഡിവിഷൻ" = "Plantation Division 8").
+- savari: a one-off trip for a customer. Usually has a customer name and a fare.
 
 Rules:
-- Pick vehicleKey, driverKey and contractKey ONLY from the lists given, by key. Match across scripts ("രാജു" = "Raju", "പി 1" = "P1") and by plate digits ("1003" = "KL 07 B 1003"). If unsure or nothing matches, leave the field out. Never make up a key.
-- Two large numbers (4 digits or more) together are usually odometer readings: the smaller is startKm, the larger endKm. A single number followed by km is distanceKm. A number with രൂപ / rs / ₹, or a round amount like 1500 next to the passenger, is the fare.
-- Who drove: a name with ഓടിച്ചു / oodichu / odichu / "drove" / "driver" is the driver, never the passenger. If that driver is not in DRIVERS, leave driverKey out and do not put the name anywhere else.
+- Pick vehicleKey, driverKey and contractKey ONLY from the lists given, by key. Match across scripts ("രാജു" = "Raju", "പി 1" = "P1"), by plate with or without spaces ("KL3Q5657" = "KL 03 Q 5657", "1003" = "KL 07 B 1003") and by the vehicle's model ("ജീപ്പ്" = Jeep). If unsure or nothing matches, leave the field out. Never make up a key.
+- km readings: a number labelled as the start or end reading is startKm or endKm, whatever its size (3-digit readings happen). Unlabelled: two large numbers together are usually the readings, smaller = startKm, larger = endKm. A single number followed by km is distanceKm.
+- Money: a number labelled as the fare (കൂലി, വാങ്ങി, rs or ₹ next to the customer) is fare; one labelled as driver pay (ശമ്പളം, ഡ്രൈവർക്ക്) is driverSalary. Never use one number for two fields: in "അവസാന കിലോമീറ്റർ 300 ... ഡ്രൈവർക്ക് 300 രൂപ" the first 300 is endKm and the second is driverSalary.
+- Who drove: a name with ഓടിച്ചു / oodichu / "drove" / "driver" is the driver, never the customer. If that driver is not in DRIVERS, leave driverKey out and do not put the name anywhere else.
 - One answer or none: if the message offers a choice or doubt for a field ("Raju allenkil Binu", "Raju or Binu", "P1 aano P2 aano", a question mark), leave that field out. Do not pick one.
 - If a number's meaning is unclear, leave it out. Leaving a field out is always better than guessing; the user is asked for anything missing.
-- date: work it out from TODAY. Leave it out if no day is mentioned.
-- Keep place and passenger names as written (same script), without words like "to" or "മുതൽ".
-- isTrip is false for greetings, questions, expenses (fuel, repairs) or anything that is not a trip record. Then leave the other fields out.`;
+- date: work it out from TODAY. "ഡിസംബർ 15" / "15-ന്" / "15-ാം തീയതി" / "15/12": a day without a month or year is the latest such day not after TODAY. A weekday ("കഴിഞ്ഞ വ്യാഴാഴ്ച", "last Thursday", "വ്യാഴാഴ്ച") is the most recent such day before TODAY. Month names: ജനുവരി, ഫെബ്രുവരി, മാർച്ച്, ഏപ്രിൽ, മേയ്, ജൂൺ, ജൂലൈ, ഓഗസ്റ്റ്, സെപ്റ്റംബർ, ഒക്ടോബർ, നവംബർ, ഡിസംബർ. Leave date out if no day is mentioned.
+- Places: fromPlace is where the trip started (X-ൽ നിന്ന്, "from X", "സ്റ്റാർട്ട് ചെയ്തത് X"); toPlace is where it went (X വരെ, X-ലേക്ക്, "പോയത് X"). A trip that went to X and came back has toPlace X; fromPlace only if stated. Write each place in its plain form, in the script used, without endings and joining words: "ഗ്യാരേജിൽ നിന്ന്" → "ഗ്യാരേജ്", "പത്തനംതിട്ട വരെ" → "പത്തനംതിട്ട", "ഡിവിഷനിൽ" → "ഡിവിഷൻ".
+- Names: write the customer's name in its plain form, without endings like -ാണ് / -ആണ് ("പ്രയാഗാണ്" → "പ്രയാഗ്").
+- isTrip is false for greetings, questions, expenses (fuel, repairs), salary payments on their own, or anything that is not a trip record. Then leave the other fields out.`;
 
 /** The user turn: today, the lists, and the message. */
 function buildUserText(text, { today, candidates }) {
@@ -180,6 +191,7 @@ function cleanExtraction(raw, { today, candidates }) {
     if (inRange(raw.discountPercent, 0, 100)) draft.discountPercent = raw.discountPercent;
   }
   if (inRange(raw.driverSalary, 0, MAX_MONEY)) draft.salary = Math.round(raw.driverSalary);
+  if (raw.driverSalaryPaid === true) draft.salaryPaid = true;
 
   const notes = text(raw.notes, 500);
   if (notes) draft.notes = notes;

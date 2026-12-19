@@ -24,13 +24,15 @@ test('cleanExtraction: a full savari trip keeps every value, with ids for keys',
   const draft = clean({
     isTrip: true, tripType: 'savari', vehicleKey: 'v1', driverKey: 'd1', date: '2026-12-18',
     startKm: 45230, endKm: 45410, fromPlace: ' ആലുവ ', toPlace: 'Airport',
-    clientName: 'Suresh', clientMobile: '94470 12345', fare: 1499.6, driverSalary: 400
+    clientName: 'Suresh', clientMobile: '94470 12345', fare: 1499.6, driverSalary: 400, driverSalaryPaid: true
   });
   assert.deepEqual(draft, {
     isTrip: true, type: 'savari', vehicleId: 'veh-a', driverId: 'drv-a', date: '2026-12-18',
     startKm: 45230, endKm: 45410, fromPlace: 'ആലുവ', toPlace: 'Airport',
-    clientName: 'Suresh', clientMobile: '94470 12345', fare: 1500, salary: 400
+    clientName: 'Suresh', clientMobile: '94470 12345', fare: 1500, salary: 400, salaryPaid: true
   });
+  assert.equal(clean({ isTrip: true, driverSalaryPaid: false }).salaryPaid, undefined, 'not paid is the default');
+  assert.equal(clean({ isTrip: true, driverSalaryPaid: 'yes' }).salaryPaid, undefined);
 });
 
 test('cleanExtraction: not a trip, or no answer, is { isTrip: false }', () => {
@@ -116,7 +118,8 @@ test('looksLikeTrip: digits or a few words, not "ok"', () => {
   assert.equal(looksLikeTrip('thank you'), false);
   assert.equal(looksLikeTrip('P1 45230 45410'), true);
   assert.equal(looksLikeTrip('ഇന്നലെ P1 ആലുവ എയർപോർട്ട്'), true);
-  assert.equal(looksLikeTrip('x'.repeat(601)), false);
+  assert.equal(looksLikeTrip('x '.repeat(400)), true, 'a descriptive message of a few sentences');
+  assert.equal(looksLikeTrip('x'.repeat(1501)), false);
 });
 
 // ------------------------------------------------------------ Gemini client
