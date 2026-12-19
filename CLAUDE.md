@@ -1,0 +1,341 @@
+# Yathra Rekha backend (yathra-rekha-node-api)
+
+Claude Code loads this file at the start of every session. It is the project's
+memory: the laptop where the app was built (and its Claude memory) is gone, so
+everything a session needs lives in git. Keep it current when something
+important changes. **This repository is PUBLIC on GitHub**, so never write a
+secret value, a person's name or contact details, or a vehicle number here.
+
+New laptop? Read [HANDOVER.md](HANDOVER.md) first.
+
+## Project overview (shared with the app repo)
+
+യാത്ര രേഖ (Yathra Rekha) is a Malayalam-only Android app for a small vehicle-hire
+business in Kerala. It keeps vehicles and their papers (insurance, tax, fitness
+test, pollution), contracts, daily trips (contract and savari), drivers and
+driver salary, expenses, monthly bills and statements as PDFs, and a Telegram
+bot.
+
+- **Users:** the owner (developer) and their father, who runs the business and
+  reads only Malayalam. Two Android phones: a **Samsung A36** (64-bit,
+  arm64-v8a, Android 15+, large font) and an older **Redmi 9** (32-bit,
+  armeabi-v7a).
+- **Two repos, always changed together** when an API contract changes:
+
+| | Repo | Local folder (old laptop) | Stack |
+|---|---|---|---|
+| Backend (this) | github.com/giri943/yathra-rekha-node-api (public) | `D:\yathra-rekha\yathra-rekha-node-backend` | Node 24 + Express 4 + Mongoose 9, MongoDB Atlas, Render |
+| App | github.com/giri943/yaathra-rekha-app (private; note the double "aa") | `D:\yathra-rekha\yathra-rekha-app` | Flutter 3.35.7 (Android, plus a web build for checks) |
+
+- The app repo holds the full **decisions, history and open items** in
+  `docs/DECISIONS.md`, the design system notes in its `CLAUDE.md`, and the
+  download site in `site/`. Read them when a task touches the product, not
+  just this server.
+
+## Branches and deploy
+
+- `master` is production. **Render auto-deploys from `master`**: pushing or
+  merging to master deploys the live server at
+  `https://yaathra-rekha-app.onrender.com` (API base `/api`).
+- Work on a plain feature branch (`feature/...`), open a PR into master, and
+  let the owner merge. Branches used so far: `feature/rc-lookup`,
+  `feature/bills-and-statements`, `feature/ux-improvements`, `docs/handover`.
+- **Deploy the backend together with each new APK.** New app builds call new
+  routes; new server rules (required fields) can break old APKs. Order: merge
+  backend → wait for Render to say "Live" → install the new APK on both
+  phones.
+- Render free plan: the server sleeps after ~15 min idle and takes ~20–60 s to
+  wake. The app shows a "server waking" banner for slow requests.
+- Last known deploy problem (2026-12-18): a deploy of PR #15 hung at
+  "Deploying..." for 18 minutes and timed out with no app output. The code
+  started fine locally. Fix: Render → Manual Deploy → "Clear build cache &
+  deploy"; check status.render.com; Health Check Path empty or `/`.
+  **Unverified:** whether master after PR #16 (the bill redesign) is live. Check
+  the Render dashboard's latest deploy before assuming it is.
+
+## Architecture
+
+- `server.js` connects Mongoose (`minPoolSize: 20`, so the first screens don't
+  wait for new Atlas connections), starts Express and registers the Telegram
+  webhook. `app.js` builds the Express app without listening, so tests run it
+  in-process.
+- Middleware (`middleware/`): `security.js` (headers, body sanitising, plain
+  query values, error handler), `auth.js` (JWT bearer tokens; revoked tokens
+  are loaded at start), `attemptLimiter.js` (sign-in limits per address;
+  `trust proxy` is 1 for Render), `appLevel.js` (see API notes).
+- Routes (`routes/`): auth, vehicles, vehicleClassifications, contracts, trips,
+  drivers, expenses, reports, undo, telegram.
+- Models (`models/`): User, Vehicle, VehicleClassification, Contract, Trip,
+  Driver, Expense, DeletedItem (undo, TTL 1 day), RevokedToken, RcLookup,
+  RcRecord, SalaryNotice, TelegramLink, TelegramLinkCode, TelegramSettings.
+- Services (`services/`): `businessSummary.js` (dashboard figures, shared by the
+  app and Telegram), `tripMath.js` (fares and driver salary; the same formulas
+  as the app), `expenseRules.js` (which categories need a vehicle; shared fuel
+  "cans" split equally across vehicles via `Expense.splitGroup`), `lastKm.js`,
+  `tripPlaces.js`, `vehicleReport.js` (per-vehicle profit, fuel ₹/km),
+  `undo.js`, `rcLookup.js` + `apiSathi.js` (RC lookup), the PDFs (below), and
+  `telegram/*`.
+- **Time zone:** Render runs in UTC. The app sends dates as Kerala wall-clock
+  time without a zone, and the server stores them as that wall-clock time.
+  Use `utils/clock.js` `businessNow()` for "today", "this month" and "has
+  this expired". Never set `process.env.TZ` in code; it would shift every
+  stored date by 5 h 30 m. For local runs, start the server with `TZ=UTC` to
+  behave like Render.
+- `utils/vehicleName.js` `vehicleLabel()` gives "P1 · KL 07 B 1003" (short name
+  + plate). All PDFs show the plate only (owner's decision).
+
+## Telegram bot
+
+Chosen over WhatsApp (Meta's API costs money and needs a spare SIM). Built
+2026-11-12, extended through 2026-12. Code: `services/telegram/{api,bot,entry,
+entryFormat,format,send,vehicles,vehicleFormat}.js`, `routes/telegram.js`.
+
+- **Scheduled messages** (`format.dueJobs`, Kerala time, each sent once per day
+  or month, claimed atomically in TelegramSettings.sent):
+  - **9 AM documents**: every expired paper and every paper due within 30
+    days, in 🔴 expired / 🗓️ next-30-days sections, with "പുതുക്കി" (renewed)
+    buttons that ask for the new date, plus contracts ending soon. Sent daily
+    while anything is expired.
+  - **7 PM salary**: per driver, the unpaid trips, with a **"paid" button**
+    that settles exactly those trips (SalaryNotice keeps the trip ids).
+  - **8:30 PM evening summary**, with a nudge when no trips were added (skipped
+    on Sundays and on the 2nd idle day).
+  - **1st of the month, 9 AM: monthly report**, vehicle overview, and buttons
+    for the contract bills and driver statements.
+- **Chat features**: "hi" or any text opens the menu. The bottom keyboard has
+  ➕ ട്രിപ്പ് / ➕ ചെലവ് / 📊 ഈ മാസം / ☰ മെനു. You can add trips and expenses (with
+  15-min undo), search, list recent entries, delete, get bills on demand, see a
+  driver summary, view vehicle profit, and send a WhatsApp link to a driver.
+  Every sent message's HTML is validated in tests (`test/telegramHtml.js`).
+- **Waking the sleeping server.** Render's free plan refuses to wake for
+  cron-job.org requests (503 `hibernate-wake-error`). So cron-job.org starts the
+  GitHub Actions workflow `.github/workflows/telegram-run.yml`
+  (`workflow_dispatch` through the GitHub API with a fine-grained token that
+  has Actions read/write on this repo only). The workflow curls
+  `/api/telegram/run` with the `x-cron-key` header and retries. Backup
+  schedules run 15 min after 9:00, 19:00 and 20:30 IST. Running it twice is
+  harmless.
+- **Setup from scratch:**
+  1. BotFather: create the bot, set its photo (the app repo has
+     `branding/telegram_bot_photo.png`).
+  2. Render env: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`,
+     `TELEGRAM_WEBHOOK_SECRET`, `CRON_SECRET`. The webhook registers itself on
+     boot from `RENDER_EXTERNAL_URL` (or `PUBLIC_URL`).
+  3. GitHub repo secret `CRON_SECRET` (the same value as on Render). Optional
+     repo variable `BACKEND_URL`.
+  4. cron-job.org jobs at 9:00, 19:00 and 20:30 Asia/Kolkata. Each one POSTs to
+     `https://api.github.com/repos/giri943/yathra-rekha-node-api/actions/workflows/telegram-run.yml/dispatches`
+     with headers `Authorization: Bearer <token>`, `Accept:
+     application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28` and
+     body `{"ref":"master","inputs":{"reason":"cron-job.org 9:00"}}`. Success
+     is **204**. The token is a fine-grained PAT (only this repo, Actions:
+     Read and write). **When it expires, the scheduled messages stop**, so
+     renew it before then. (Known nit: the 9:00 job's reason label said
+     "19:00".)
+  5. In the app: ⋮ menu → "Telegram സന്ദേശങ്ങൾ" → link each phone's chat
+     (15-minute single-use code).
+
+## Bill PDFs
+
+PDFKit 0.13. The shared layout is in **`services/pdf/kit.js`**. The documents
+are `contractBill.js` (contract bill plus trip-sheet page),
+`contractBillPdf.js`, `savariBill.js` (a single savari trip receipt) and
+`driverStatement.js` (salary only, no fares). Tests are in
+`test/bills.test.js`.
+
+- **Fonts:** **Gayathri** (`assets/fonts/Gayathri-Regular.ttf`) for every word.
+  **Noto Sans Malayalam** is used for **figures only** (digits, ₹ , . / : %),
+  through `figureRuns()`, because fontkit (PDFKit's shaper) **crashes on
+  Malayalam words in Noto** ("reading 'xCoordinate'"). Noto digits are
+  equal-width, so columns line up, and Noto has weights for the totals. Never
+  pass a letter to the Noto fonts.
+- **Glyphs missing from Gayathri:** `→ · ✓ ✔ − №` (`MISSING_GLYPHS`) print as
+  boxes. Arrows, ticks and dots are drawn as shapes, and "–" is used instead
+  of minus/arrow (for example "From – To").
+- **Design (owner chose 2026-12-19):** a **navy band** (#172554, with a 3 pt
+  #2F4FCD rule) at the top, and a slim band on continuation pages. The bill
+  shows the **submitter's name + phone** (from the account, no new field).
+  There is **no bill number**. **From–to appears only on the trip sheet**
+  (landscape A4). Every page is **A4**. The footer carries the **app credit**
+  ("യാത്ര രേഖ ആപ്പിൽ തയ്യാറാക്കിയത്" / "Made with Yathra Rekha" + the app icon), the
+  generation date and **page numbering** ("പേജ് 1 / 2", shown only when
+  there is more than one page; pages are buffered until `finish()`).
+- The contract bill has no distance column; distance is only on the trip
+  sheet, which has a Driver column ("—" when none).
+- Density: 12 trips fit one bill page, about 15 per page after that. A 22-trip
+  month is 4 pages (2 bill + 2 sheet). **Open:** whether to tighten rows so a
+  22-trip month fits one page.
+- File names: `kit.pdfFilename()` gives "<name> - ബിൽ|Bill|ശമ്പള കണക്ക്|Salary
+  statement - <month or dd-mm-yyyy>.pdf", sent with an RFC 5987
+  `filename*` header. The app shares under an ASCII name, because WhatsApp
+  garbles Malayalam file names.
+- Languages: `ml` and `en`, chosen per bill in the app and Telegram.
+
+## API notes
+
+- **Errors are in Malayalam.** The app shows a server message only when it
+  contains Malayalam; otherwise it shows a generic Malayalam error. Keep
+  user-facing messages Malayalam.
+- `GET /api/reports/dashboard` gives the home and Details figures
+  (`businessSummary.js`). `?day=` gives one day. The comparison is "last
+  month up to the same day".
+- `GET /api/trips/days?start&end[&tripType]` returns per-day trip count,
+  revenue and driver salary, grouped by the server-offset day (max 62 days).
+  It is used for the trips day headings, the day summary sheet and the
+  expenses page's driver-salary row.
+- `GET /api/trips/last-km?vehicleId&date` and `/last-places?contractId&date`
+  prefill the trip form. last-places also returns the contract's last driver
+  and hand-typed salary.
+- `GET /api/vehicles/:id/month[?day=N]` feeds the vehicle detail page.
+- **Undo:** `DELETE` on trips and expenses returns an `undoId`. `POST
+  /api/undo/:id` restores the item; it answers **410** when it's too late
+  (DeletedItem TTL 1 day) or the item belongs to another account.
+- **Idempotent saves:** `POST /trips` and `POST /expenses` accept
+  `clientRequestId`. There is a partial unique index per user, so a retry
+  returns the record already saved. The app's offline PendingSaves queue relies
+  on this.
+- **Duplicate trip:** `POST /trips` answers **409 `DUPLICATE_TRIP`** when the
+  same vehicle + day + start km already exists, unless `allowDuplicate: true`
+  is sent.
+- **Start and end km are required** for every trip. **From/to places are
+  required** for contract and savari trips. PUT re-checks them only when km,
+  places or tripType are sent, so old trips can still be marked paid.
+- **App level:** the app sends `X-App-Level` (`lib/core/app_level.dart`,
+  `kAppLevel`, currently **2**). `MIN_APP_LEVEL` (env, **optional, off by
+  default**) makes `/api/*` app routes answer **426 `APP_UPDATE_REQUIRED`**
+  to older builds, and the app shows a full-screen update page. Telegram and
+  cron routes are exempt. Only two phones use the app, so updating both is
+  usually enough. Set it only after both phones have the new APK.
+- **Savari fare (base-km formula):** fare = base fare + (km past base ×
+  per-km rate). A vehicle's own `baseKm` (1–100) counts only together with
+  its own base fare, because a vehicle type's fare is a 5 km price. The default
+  base is 5 km. Example: 18 km on a 10 km/₹800 base at ₹35/km = ₹1,080. Saved
+  on the trip as `Trip.baseKmUsed`. `services/tripMath.js` is mirrored in the
+  app.
+- **RC lookup** (API Sathi `vehicle-rc-v1`, about ₹4 a call, prepaid
+  balance). The server calls API Sathi only when there's no saved record or a
+  saved date has expired. Otherwise it serves the saved `RcRecord` for free.
+  The limit is 15 lookups per user per day. `test_` keys hit the sandbox and
+  save nothing.
+
+## Environment variables
+
+Values live in the **Render dashboard → service → Environment**, and in the
+**owner's private backup**. Never in git, never printed. `.env` is
+gitignored. `.env.example` lists the basics.
+
+| Name | Needed | What it is |
+|---|---|---|
+| `MONGODB_URI` | yes | Atlas connection string (production DB `yathra-rekha`). Use the Atlas "legacy" `mongodb://` form, not `mongodb+srv://` (advisory GHSA-qmhq-mh7j-xr7c, switched 2026-12-18; **unverified** whether Render's value was switched too). |
+| `JWT_SECRET` | yes | Signs sign-in tokens. Changing it signs everyone out. |
+| `JWT_EXPIRES_IN` | no | Token lifetime, default `365d`. |
+| `GOOGLE_CLIENT_ID` | yes | Google OAuth web client ID used to verify Google sign-in (was once missing on Render and broke Google sign-in). |
+| `PORT` | no | Render sets it; local default 3000. |
+| `NODE_ENV` | no | `production` via `npm start`. |
+| `TELEGRAM_BOT_TOKEN` | for the bot | From BotFather. |
+| `TELEGRAM_BOT_USERNAME` | for the bot | Bot's @name (used in link instructions). |
+| `TELEGRAM_WEBHOOK_SECRET` | for the bot | Checked on every webhook call (`x-telegram-bot-api-secret-token`). |
+| `CRON_SECRET` | for the bot | Key for `/api/telegram/run` (`x-cron-key`); the same value as the GitHub repo secret. |
+| `RENDER_EXTERNAL_URL` | auto | Set by Render; the webhook is registered at this URL. |
+| `PUBLIC_URL` | no | Overrides the webhook base URL. |
+| `API_SATHI_KEY` | for RC lookup | apisathi.in key; `test_` = sandbox, `live_` = real (costs money). |
+| `MIN_APP_LEVEL` | no | Oldest app level served; 0 or unset = off. |
+| `TEST_MONGODB_URI` | tests only | Local test DB; the name must contain "test". |
+
+Old `.env` files may still hold `APIEXPRESS_API_KEY` and `RAPIDAPI_API_KEY`.
+They are unused (that provider turned out to be fake or too expensive) and can
+be dropped.
+
+## Running locally (against a local mongod, never production)
+
+MongoDB 8 Community: `C:\Program Files\MongoDB\Server\8.0\bin\mongod`. The
+ports used so far: mongod **27299**, API **3999**, Flutter web build **8099**.
+
+```bash
+# 1. Throwaway database (any empty folder)
+mkdir -p /tmp/mongo-test
+"/c/Program Files/MongoDB/Server/8.0/bin/mongod" --dbpath /tmp/mongo-test --port 27299 --bind_ip 127.0.0.1 --quiet
+
+# 2. API on 3999. Every value is given on the command line so nothing from
+#    .env (which points at PRODUCTION) is used: external keys are blanked and
+#    JWT_SECRET is a local placeholder.
+cd yathra-rekha-node-backend && npm ci
+TZ=UTC PORT=3999 MONGODB_URI=mongodb://127.0.0.1:27299/yathra-demo \
+  JWT_SECRET=local-dev-placeholder GOOGLE_CLIENT_ID= \
+  TELEGRAM_BOT_TOKEN= TELEGRAM_BOT_USERNAME= TELEGRAM_WEBHOOK_SECRET= CRON_SECRET= \
+  API_SATHI_KEY= PUBLIC_URL= RENDER_EXTERNAL_URL= node server.js
+
+# 3. App web build pointed at it (in yathra-rekha-app), served on 8099
+flutter build web --release --dart-define=API_BASE_URL=http://127.0.0.1:3999/api -o /tmp/demo-web
+cd /tmp/demo-web && python -m http.server 8099 --bind 127.0.0.1
+```
+
+`dotenv` does not override variables that are already set, so the inline
+values win over `.env`. Even so, the safest setup on a new laptop is a
+`.env` that holds only local values.
+
+Demo data for screenshots came from `seed.cjs` in the owner's local
+`D:\portfolio-videos\yathra-assets` folder, which is not in git, and from
+Playwright scripts (`lib.mjs`, `capture.mjs`, `redesign.mjs`, `motion.mjs`)
+that drive the web build at 390 px. `scripts/seed-demo.js` here seeds
+against a real account. Don't edit or run it casually.
+
+## Tests
+
+```bash
+# Pure tests (no DB): DB tests skip themselves
+npm test
+# Everything, with the local mongod from above
+TEST_MONGODB_URI=mongodb://127.0.0.1:27299/yathra-test npm test
+```
+
+- `node:test`, files in `test/`. About **259 tests** pass with a local mongod.
+  Each DB test file uses its own `-<suffix>` database and refuses a database
+  whose name lacks "test".
+- Known flaky: 4 RC-lookup tests fail when run just after Kerala midnight with
+  `TZ=UTC`. The daily-limit count compares Kerala wall clock to real UTC
+  `createdAt`. Not fixed yet.
+
+## Rules for Claude (from the owner)
+
+- **NEVER use or write to the production database.** The `.env` `MONGODB_URI`
+  is PRODUCTION, and so is any `.env` in a copy of this repo. Run tests and
+  local servers only with explicit local values as shown above. Prod access was
+  granted once (2026-12-15, copying vehicles to the father's account) and only
+  for that task.
+- **Never print `.env` values** (no `cat .env`). List key names only.
+- **Commit or push only when asked.** If on `master`, create a branch before
+  committing. Never push to master; the owner merges PRs (merging deploys).
+- **Confirm the approach before building a new feature:** explain how it works,
+  its limits, cost and what changes, then wait for an explicit go-ahead. Small
+  fixes to agreed things can go ahead.
+- **No git worktrees.** Use plain branches in the one folder.
+- **Stop only processes you started, by exact PID.** Never kill by name or a
+  broad command-line filter (this once killed the owner's own `npm run dev`).
+- Don't edit `scripts/seed-demo.js` or `scripts/seed-demo-ids.json`.
+- **Preserve each file's line endings.** The working tree is a mix of CRLF and
+  LF (`core.autocrlf=true`, LF in the index). Don't reformat whole files.
+- Keep server messages that the app shows in Malayalam. Keep `tripMath.js`
+  in step with the app's formulas.
+- Ship the backend with the matching APK, and say so when a change needs a new
+  APK or breaks old APKs.
+- Explain things to the owner in plain language. Write they/them when
+  referring to the owner in docs.
+
+## Open items touching the backend
+
+The full list is in the app repo's `docs/DECISIONS.md`. Backend-side:
+
+- Bill density: keep ~15 trips per page or tighten so a 22-trip month fits one
+  page (owner hasn't answered).
+- Onboarding (ON HOLD): `/auth/register` returns no token, so registering
+  doesn't sign the user in.
+- Confirm that master (PR #16, bill redesign) is deployed and Render is
+  healthy; deploy together with APK build 16.
+- Set `MIN_APP_LEVEL=2` only if wanted, after both phones run build ≥16.
+- RC-lookup midnight test flake (above). Idea: cache vehicle classifications in
+  memory; check that Render and Atlas regions match.
+- If the public download page ever ships: limit RC lookups for strangers (they
+  would spend the prepaid API Sathi balance).
+- Remove the Atlas IP allow-list entry added for the 2026-12-15 data copy if it
+  is still there.
