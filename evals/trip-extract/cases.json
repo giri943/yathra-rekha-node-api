@@ -1,5 +1,5 @@
 {
-  "about": "Eval set for services/ai/tripExtract.js. Every name, phone number and plate here is made up: this repository is public. Run: node scripts/eval-trip-extract.js A field's expected value may be a list of acceptable answers (Malayalam spellings vary).",
+  "about": "Eval set for services/ai/tripExtract.js. Every name, phone number and plate here is made up: this repository is public. Run: node scripts/eval-trip-extract.js A field's expected value may be a list of acceptable answers (Malayalam spellings vary). Voice cases have an \"audio\" file (evals/trip-extract/audio/, kept out of git: recordings of a real voice) and the \"script\" that was read aloud; a voice case whose file is missing is skipped.",
   "today": "2026-12-19",
   "account": {
     "vehicles": [
@@ -555,6 +555,239 @@
         ],
         "salary": 300,
         "salaryPaid": true
+      }
+    },
+    {
+      "id": "voice-savari-numbers-in-words",
+      "audio": "audio/v01.ogg",
+      "script": "ഇന്ന് പി വൺ വണ്ടി ആലുവയിൽ നിന്ന് നെടുമ്പാശ്ശേരി എയർപോർട്ട് വരെ ഒരു ഓട്ടം ഉണ്ടായിരുന്നു. രാജു ആണ് ഓടിച്ചത്. തുടങ്ങിയ കിലോമീറ്റർ നാല്പത്തയ്യായിരത്തി ഇരുനൂറ്റി മുപ്പത്, അവസാനം നാല്പത്തയ്യായിരത്തി മുന്നൂറ്റി പത്ത്. ഓട്ടം വിളിച്ചത് അനൂപ്. ആയിരത്തി ഇരുനൂറ് രൂപ കൂലി വാങ്ങി.",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-p1",
+        "driverId": "drv-raju",
+        "date": "2026-12-19",
+        "startKm": 45230,
+        "endKm": 45310,
+        "fromPlace": [
+          "ആലുവ",
+          "Aluva"
+        ],
+        "toPlace": [
+          "നെടുമ്പാശ്ശേരി എയർപോർട്ട്",
+          "നെടുമ്പാശ്ശേരി",
+          "Nedumbassery Airport",
+          "Nedumbassery"
+        ],
+        "clientName": [
+          "അനൂപ്",
+          "Anoop",
+          "Anup"
+        ],
+        "fare": 1200
+      }
+    },
+    {
+      "id": "voice-contract-salary-paid",
+      "audio": "audio/v02.ogg",
+      "script": "ഇന്നലെ പ്ലാന്റേഷൻ എട്ടാം ഡിവിഷനിലേക്ക് ഓട്ടം ഉണ്ടായിരുന്നു. വിനോദ് ആയിരുന്നു ഡ്രൈവർ. വണ്ടി ജീപ്പ്. ഗ്യാരേജിൽ നിന്നാണ് തുടങ്ങിയത്. സ്റ്റാർട്ടിംഗ് കിലോമീറ്റർ മുന്നൂറ്റി അമ്പത്തഞ്ച്, അവസാന കിലോമീറ്റർ മുന്നൂറ്റി എൺപത്. ഡ്രൈവർക്ക് നാനൂറ് രൂപ ശമ്പളം കൊടുത്തു.",
+      "expect": {
+        "isTrip": true,
+        "type": "contract",
+        "contractId": "con-plantation",
+        "vehicleId": "veh-jeep",
+        "driverId": "drv-vinod",
+        "date": "2026-12-18",
+        "startKm": 355,
+        "endKm": 380,
+        "fromPlace": [
+          "ഗ്യാരേജ്",
+          "Garage"
+        ],
+        "toPlace": [
+          "പ്ലാന്റേഷൻ എട്ടാം ഡിവിഷൻ",
+          "പ്ലാന്റേഷൻ 8ാം ഡിവിഷൻ",
+          "പ്ലാന്റേഷൻ 8-ാം ഡിവിഷൻ",
+          "Plantation Division 8",
+          "Plantation 8th Division"
+        ],
+        "salary": 400,
+        "salaryPaid": true
+      }
+    },
+    {
+      "id": "voice-self-correction",
+      "audio": "audio/v03.ogg",
+      "script": "ഇന്ന് പി ടു... അല്ല അല്ല, പി വൺ. കലൂരിൽ നിന്ന് വൈറ്റില വരെ. ബിനു ഓടിച്ചു. നാല്പത്തയ്യായിരത്തി നാനൂറ് മുതൽ നാല്പത്തയ്യായിരത്തി നാനൂറ്റി ഇരുപത് വരെ. യാത്രക്കാരി മീര. അഞ്ഞൂറ് രൂപ.",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-p1",
+        "driverId": "drv-binu",
+        "date": "2026-12-19",
+        "startKm": 45400,
+        "endKm": 45420,
+        "fromPlace": [
+          "കലൂർ",
+          "Kaloor",
+          "Kalur"
+        ],
+        "toPlace": [
+          "വൈറ്റില",
+          "Vyttila",
+          "Vytila"
+        ],
+        "clientName": [
+          "മീര",
+          "Meera"
+        ],
+        "fare": 500
+      }
+    },
+    {
+      "id": "voice-phone-digit-by-digit",
+      "audio": "audio/v04.ogg",
+      "script": "ഇന്നലെ പി ടു എറണാകുളത്ത് നിന്ന് തൃശ്ശൂർ വരെ. സുരേഷ് ആണ് ഓടിച്ചത്. ഇരുപത്തിമൂവായിരത്തി നൂറ് മുതൽ ഇരുപത്തിമൂവായിരത്തി ഇരുനൂറ്റി എൺപത് വരെ. യാത്രക്കാരൻ ജോസ്, ഫോൺ നമ്പർ ഒമ്പത് നാല് നാല് ഏഴ് പൂജ്യം ഒന്ന് രണ്ട് മൂന്ന് നാല് അഞ്ച്. രണ്ടായിരത്തി അഞ്ഞൂറ് രൂപ വാങ്ങി.",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-p2",
+        "driverId": "drv-suresh",
+        "date": "2026-12-18",
+        "startKm": 23100,
+        "endKm": 23280,
+        "fromPlace": [
+          "എറണാകുളം",
+          "Ernakulam"
+        ],
+        "toPlace": [
+          "തൃശ്ശൂർ",
+          "Thrissur"
+        ],
+        "clientName": [
+          "ജോസ്",
+          "Jose"
+        ],
+        "clientMobile": "9447012345",
+        "fare": 2500
+      }
+    },
+    {
+      "id": "voice-backdated-unpaid",
+      "audio": "audio/v05.ogg",
+      "script": "ഡിസംബർ പതിനഞ്ചാം തീയതി എ ബി സി സ്കൂൾ ഓട്ടം. പി വൺ വണ്ടി, മനോജ് ഓടിച്ചു. നാല്പത്തയ്യായിരത്തി അഞ്ഞൂറ് മുതൽ നാല്പത്തയ്യായിരത്തി അഞ്ഞൂറ്റി നാല്പത് വരെ. സ്കൂളിൽ നിന്ന് കാക്കനാട് വരെ. ശമ്പളം ഇതുവരെ കൊടുത്തിട്ടില്ല.",
+      "expect": {
+        "isTrip": true,
+        "type": "contract",
+        "contractId": "con-abc",
+        "vehicleId": "veh-p1",
+        "driverId": "drv-manoj",
+        "date": "2026-12-15",
+        "startKm": 45500,
+        "endKm": 45540,
+        "fromPlace": [
+          "സ്കൂൾ",
+          "School",
+          "ABC School",
+          "എ ബി സി സ്കൂൾ"
+        ],
+        "toPlace": [
+          "കാക്കനാട്",
+          "Kakkanad"
+        ]
+      }
+    },
+    {
+      "id": "voice-weekday-distance-only",
+      "audio": "audio/v06.ogg",
+      "script": "കഴിഞ്ഞ വ്യാഴാഴ്ച ടെമ്പോ ട്രാവലർ ഗുരുവായൂർക്ക് പോയി. ഇടപ്പള്ളിയിൽ നിന്നാണ് പുറപ്പെട്ടത്. ഡ്രൈവർ സുരേഷ്. ആകെ മുന്നൂറ്റി ഇരുപത് കിലോമീറ്റർ ഓടി. ഒമ്പതിനായിരം രൂപ കിട്ടി.",
+      "expect": {
+        "isTrip": true,
+        "vehicleId": "veh-tt",
+        "driverId": "drv-suresh",
+        "date": "2026-12-17",
+        "distanceKm": 320,
+        "fromPlace": [
+          "ഇടപ്പള്ളി",
+          "Edappally",
+          "Edapally"
+        ],
+        "toPlace": [
+          "ഗുരുവായൂർ",
+          "Guruvayur",
+          "Guruvayoor"
+        ],
+        "fare": 9000
+      }
+    },
+    {
+      "id": "voice-trap-driver-not-on-list",
+      "audio": "audio/v07.ogg",
+      "script": "ഇന്ന് പി ടു, ഷിബു ആണ് ഓടിച്ചത്. ഇരുപത്തിമൂവായിരത്തി നാനൂറ്റി അമ്പത് മുതൽ ഇരുപത്തിമൂവായിരത്തി അഞ്ഞൂറ് വരെ. കലൂർ മുതൽ വൈറ്റില വരെ.",
+      "expect": {
+        "isTrip": true,
+        "vehicleId": "veh-p2",
+        "date": "2026-12-19",
+        "startKm": 23450,
+        "endKm": 23500,
+        "fromPlace": [
+          "കലൂർ",
+          "Kaloor",
+          "Kalur"
+        ],
+        "toPlace": [
+          "വൈറ്റില",
+          "Vyttila",
+          "Vytila"
+        ]
+      }
+    },
+    {
+      "id": "voice-not-trip-fuel",
+      "audio": "audio/v08.ogg",
+      "script": "ഇന്ന് പി വണ്ണിന് രണ്ടായിരം രൂപയ്ക്ക് ഡീസൽ അടിച്ചു, മുപ്പത് ലിറ്റർ.",
+      "expect": {
+        "isTrip": false
+      }
+    },
+    {
+      "id": "voice-rambling-with-fillers",
+      "audio": "audio/v09.ogg",
+      "script": "ആ, പിന്നെ ഇന്ന് ഒരു സവാരി ഉണ്ടായിരുന്നു കേട്ടോ. ജീപ്പ് ആണ് പോയത്. വിനോദ് തന്നെ. പത്തനംതിട്ട വരെ പോയി തിരിച്ചു വന്നു. തുടങ്ങുമ്പോൾ നാനൂറ്, തിരിച്ചു വന്നപ്പോൾ നാനൂറ്റി അറുപത്. പ്രദീപ് ആണ് വിളിച്ചത്. ആയിരത്തി എണ്ണൂറ് വാങ്ങി, വിനോദിന് മുന്നൂറ് കൊടുത്തു.",
+      "expect": {
+        "isTrip": true,
+        "type": "savari",
+        "vehicleId": "veh-jeep",
+        "driverId": "drv-vinod",
+        "date": "2026-12-19",
+        "startKm": 400,
+        "endKm": 460,
+        "toPlace": [
+          "പത്തനംതിട്ട",
+          "Pathanamthitta"
+        ],
+        "clientName": [
+          "പ്രദീപ്",
+          "Pradeep"
+        ],
+        "fare": 1800,
+        "salary": 300,
+        "salaryPaid": true
+      }
+    },
+    {
+      "id": "voice-english-contract",
+      "audio": "audio/v10.ogg",
+      "script": "Today P2, Infopark shuttle trip. Binu drove. Starting twenty three thousand six hundred, ending twenty three thousand six hundred and forty.",
+      "expect": {
+        "isTrip": true,
+        "type": "contract",
+        "contractId": "con-infopark",
+        "vehicleId": "veh-p2",
+        "driverId": "drv-binu",
+        "date": "2026-12-19",
+        "startKm": 23600,
+        "endKm": 23640
       }
     }
   ]

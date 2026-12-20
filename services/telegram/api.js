@@ -152,6 +152,31 @@ const answerCallbackQuery = (id, text) => call('answerCallbackQuery', {
   ...(text ? { text } : {})
 });
 
+/**
+ * A file someone sent (a voice note) as a Buffer. [fileId]: from the message.
+ * A file over [maxBytes] is refused before it is downloaded. The download URL
+ * holds the token, so no error here ever quotes it.
+ */
+async function downloadFile(fileId, { maxBytes = 5 * 1024 * 1024 } = {}) {
+  const file = await call('getFile', { file_id: fileId });
+  if (!file || !file.file_path) throw new TelegramError('getFile', 0, 'no file path given');
+  if (file.file_size > maxBytes) {
+    throw new TelegramError('getFile', 0, `file too large (${file.file_size} bytes)`);
+  }
+  let response;
+  try {
+    response = await fetchFn(`${API}/file/bot${token()}/${file.file_path}`);
+  } catch (error) {
+    throw new TelegramError('downloadFile', 0, `network error (${networkReason(error)})`);
+  }
+  if (!response.ok) throw new TelegramError('downloadFile', response.status, 'download failed');
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.length > maxBytes) {
+    throw new TelegramError('downloadFile', 0, `file too large (${buffer.length} bytes)`);
+  }
+  return buffer;
+}
+
 /** Sends a PDF (or any file) from memory. */
 function sendDocument(chatId, buffer, filename, caption) {
   const form = new FormData();
@@ -171,6 +196,7 @@ module.exports = {
   deleteMessages,
   answerCallbackQuery,
   sendDocument,
+  downloadFile,
   TelegramError,
   networkReason
 };

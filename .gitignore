@@ -149,3 +149,6 @@ scripts/seed-demo-ids.json
 
 # Migration backups: full copies of real documents, kept on the machine that ran them.
 scripts/backups/
+
+# Eval recordings: a real voice, never in this public repo.
+evals/trip-extract/audio/
