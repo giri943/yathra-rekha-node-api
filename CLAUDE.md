@@ -299,6 +299,22 @@ are `contractBill.js` (contract bill plus trip-sheet page),
 - `GET /api/reports/dashboard` gives the home and Details figures
   (`businessSummary.js`). `?day=` gives one day. The comparison is "last
   month up to the same day".
+- **Financial year** (`feature/financial-year`): `?fy=2026` gives 1 April
+  2026 to 31 March 2027 (Indian FY, named by the year it starts in) instead
+  of a month. `day` is ignored with it. The answer adds `fy` and `months`:
+  12 entries, April first, each `{year, month, tripCount, distance, revenue,
+  driverSalary, otherExpense, totalExpense, profit}`. `month` is null. The
+  comparison is with the previous FY; while the year is running it is
+  like-for-like, up to the same day a year earlier (`previousIsToDate`).
+  An `fy` before 2020, after the running year, or not a number falls back to
+  the month view, so old APKs and bad input never break. Months are grouped
+  with `$bucket` on local month starts (not `$month`), so it is right under
+  any server timezone. Tests: `test/financial-year.test.js`.
+- `GET /api/reports/financial-year?fy=&lang=ml|en` is the year as a PDF
+  (`services/financialYearReport.js`): totals, the comparison with last
+  year, a by-month table, by vehicle, and costs by kind. It answers 400
+  (Malayalam message) for an invalid year. File name "സാമ്പത്തിക വർഷ
+  റിപ്പോർട്ട് | Financial year report - 2026-27.pdf".
 - `GET /api/trips/days?start&end[&tripType]` returns per-day trip count,
   revenue and driver salary, grouped by the server-offset day (max 62 days).
   It is used for the trips day headings, the day summary sheet and the
@@ -458,6 +474,9 @@ The full list is in the app repo's `docs/DECISIONS.md`. Backend-side:
 - Confirm that master (PR #16, bill redesign) is deployed and Render is
   healthy; deploy together with APK build 16.
 - Set `MIN_APP_LEVEL=2` only if wanted, after both phones run build ≥16.
+- Financial year (`feature/financial-year`, from master without voice):
+  deploy the backend before the APK that shows it. Older APKs ignore the new
+  fields.
 - RC-lookup midnight test flake (above). Idea: cache vehicle classifications in
   memory; check that Render and Atlas regions match.
 - If the public download page ever ships: limit RC lookups for strangers (they

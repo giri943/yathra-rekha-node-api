@@ -76,6 +76,58 @@ async function expenseTotals(match) {
   };
 }
 
+// The Indian financial year (1 April to 31 March) that [date] falls in, as
+// the calendar year it starts in: 2026 for 2026-27.
+const financialYearOf = (date) =>
+  date.getMonth() >= 3 ? date.getFullYear() : date.getFullYear() - 1;
+
+// A financial year's twelve months, April first, each with the same totals as
+// a month on its own (revenue, driver salary, other costs, profit). Bucketed
+// on local month starts, the convention stored dates use, so the server's
+// timezone never moves a trip into the wrong month.
+async function monthsOfFinancialYear(userId, fy) {
+  const starts = Array.from({ length: 13 }, (_, i) => new Date(fy, 3 + i, 1, 0, 0, 0, 0));
+  const bucket = (field, output) => ({
+    $bucket: { groupBy: field, boundaries: starts, default: 'outside', output }
+  });
+  const [tripRows, expenseRows] = await Promise.all([
+    Trip.aggregate([
+      { $match: { userId, tripDate: { $gte: starts[0], $lt: starts[12] } } },
+      bucket('$tripDate', {
+        tripCount: { $sum: 1 },
+        revenue: { $sum: '$tripRate' },
+        driverSalary: { $sum: '$driverSalary' },
+        distance: { $sum: { $ifNull: ['$distance', 0] } }
+      })
+    ]),
+    Expense.aggregate([
+      { $match: { userId, expenseDate: { $gte: starts[0], $lt: starts[12] } } },
+      bucket('$expenseDate', { amount: { $sum: '$amount' } })
+    ])
+  ]);
+  const key = (date) => (date instanceof Date ? date.getTime() : null);
+  const trips = new Map(tripRows.map((row) => [key(row._id), row]));
+  const expenses = new Map(expenseRows.map((row) => [key(row._id), row.amount]));
+
+  return starts.slice(0, 12).map((start) => {
+    const t = trips.get(start.getTime());
+    const revenue = t?.revenue || 0;
+    const driverSalary = t?.driverSalary || 0;
+    const otherExpense = expenses.get(start.getTime()) || 0;
+    return {
+      year: start.getFullYear(),
+      month: start.getMonth() + 1,
+      tripCount: t?.tripCount || 0,
+      distance: t?.distance || 0,
+      revenue,
+      driverSalary,
+      otherExpense,
+      totalExpense: driverSalary + otherExpense,
+      profit: revenue - driverSalary - otherExpense
+    };
+  });
+}
+
 // Fold standalone costs into a period so "profit" means revenue minus
 // everything the business actually spent, not just driver salary.
 const withExpenses = (totals, expenses) => ({
@@ -100,16 +152,24 @@ const withExpenses = (totals, expenses) => ({
 // Profit  = revenue - expense
 //
 // Shared by GET /reports/dashboard and the Telegram bot, so both always show
-// the same figures. [query] takes year and month (1-12), as the route does;
-// [now] is for tests (Kerala wall clock, as businessNow() gives it).
+// the same figures. [query] takes year and month (1-12), as the route does,
+// or fy: a whole financial year, by the year it starts in (2026 = 1 April
+// 2026 to 31 March 2027), with its months listed. [now] is for tests (Kerala
+// wall clock, as businessNow() gives it).
 async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) {
+
+  // A financial year: from 2020 to the one running now. Anything else for fy
+  // is ignored, and the month is shown as before.
+  const fyAsked = parseInt(query.fy);
+  const fy =
+    fyAsked >= 2020 && fyAsked <= financialYearOf(now) ? fyAsked : null;
 
   // Month is 1-12 in the query; JS Date months are 0-11.
   const year = parseInt(query.year) || now.getFullYear();
   const month = parseInt(query.month) || now.getMonth() + 1;
 
-  const monthStart = new Date(year, month - 1, 1, 0, 0, 0, 0);
-  const monthEnd = new Date(year, month, 0, 23, 59, 59, 999);
+  const monthStart = fy ? new Date(fy, 3, 1, 0, 0, 0, 0) : new Date(year, month - 1, 1, 0, 0, 0, 0);
+  const monthEnd = fy ? new Date(fy + 1, 2, 31, 23, 59, 59, 999) : new Date(year, month, 0, 23, 59, 59, 999);
 
   // One day of the month instead of all of it, when [query.day] (1-31) is
   // given: the app's details page picked from its calendar. Totals, clients
@@ -117,7 +177,7 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
   // not depend on the day shown. Anything else for day is ignored.
   const dayOfMonth = parseInt(query.day);
   const day =
-    dayOfMonth >= 1 && dayOfMonth <= monthEnd.getDate() ? dayOfMonth : null;
+    !fy && dayOfMonth >= 1 && dayOfMonth <= monthEnd.getDate() ? dayOfMonth : null;
   const rangeStart = day ? new Date(year, month - 1, day, 0, 0, 0, 0) : monthStart;
   const rangeEnd = day ? new Date(year, month - 1, day, 23, 59, 59, 999) : monthEnd;
 
@@ -321,14 +381,29 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
     year === now.getFullYear() && month === now.getMonth() + 1;
   const previousMonthDays = new Date(year, month - 1, 0).getDate();
   // For one day, the day before it.
-  const previousStart = day
+  let previousStart = day
     ? new Date(year, month - 1, day - 1, 0, 0, 0, 0)
     : new Date(year, month - 2, 1, 0, 0, 0, 0);
-  const previousEnd = day
+  let previousEnd = day
     ? new Date(year, month - 1, day - 1, 23, 59, 59, 999)
     : isCurrentMonth
       ? new Date(year, month - 2, Math.min(now.getDate(), previousMonthDays), 23, 59, 59, 999)
       : new Date(year, month - 1, 0, 23, 59, 59, 999);
+
+  // A financial year: the one before it. While it is still running, like
+  // with like again: 1 April to today, against the same days a year earlier
+  // (29 February falls back to the 28th).
+  const isCurrentFy = Boolean(fy) && fy === financialYearOf(now);
+  if (fy) {
+    previousStart = new Date(fy - 1, 3, 1, 0, 0, 0, 0);
+    const lastYearMonthDays = new Date(now.getFullYear() - 1, now.getMonth() + 1, 0).getDate();
+    previousEnd = isCurrentFy
+      ? new Date(now.getFullYear() - 1, now.getMonth(), Math.min(now.getDate(), lastYearMonthDays), 23, 59, 59, 999)
+      : new Date(fy, 2, 31, 23, 59, 59, 999);
+  }
+
+  // Started now, so it runs alongside the rest.
+  const monthsPromise = fy ? monthsOfFinancialYear(userId, fy) : null;
 
   const [
     today,
@@ -359,6 +434,7 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
     Driver.find({ userId }).select('name phone otherPhones'),
     Trip.exists({ userId })
   ]);
+  const months = monthsPromise ? await monthsPromise : null;
 
   // Attach phone numbers so the owner can ring a driver straight from the
   // amount owed: by id, or by name for trips saved before driver ids. No
@@ -411,15 +487,20 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
   expiringDocuments.sort((a, b) => a.daysLeft - b.daysLeft);
 
   return {
-    year,
-    month,
+    // For a financial year: the year it starts in, and no month.
+    year: fy || year,
+    month: fy ? null : month,
     // The day shown, or null for the whole month.
     day,
+    // The financial year shown (2026 = 2026-27), or null for a month; then
+    // its twelve months, April first.
+    fy,
+    months,
     today: withExpenses(today, todayExpenses),
     summary: withExpenses(monthTotals, monthExpenses),
     previous: withExpenses(previousTotals, previousExpenses),
     // Tells the app which comparison it is showing, so it can say so.
-    previousIsToDate: !day && isCurrentMonth,
+    previousIsToDate: fy ? isCurrentFy : !day && isCurrentMonth,
     // When the owed amounts were worked out: settling from this card marks
     // only trips saved before it, so a trip added meanwhile stays owed.
     unpaidDriverSalary: { ...unpaidFields, asOf },
@@ -436,4 +517,11 @@ async function buildDashboard(userId, query = {}, { now = businessNow() } = {}) 
   };
 }
 
-module.exports = { buildDashboard, tripTotals, expenseTotals, withExpenses };
+module.exports = {
+  buildDashboard,
+  tripTotals,
+  expenseTotals,
+  withExpenses,
+  financialYearOf,
+  monthsOfFinancialYear
+};

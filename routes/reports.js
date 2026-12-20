@@ -7,6 +7,7 @@ const { buildContractBill } = require('../services/contractBill');
 const { savariBillPdf } = require('../services/savariBill');
 const { contentDisposition, pdfFilename, periodName, fileDate } = require('../services/pdf/kit');
 const { buildDashboard } = require('../services/businessSummary');
+const { financialYearReportPdf } = require('../services/financialYearReport');
 const User = require('../models/User');
 const Contract = require('../models/Contract');
 const Trip = require('../models/Trip');
@@ -18,6 +19,31 @@ router.get('/dashboard', authenticateToken, async (req, res) => {
     res.json(await buildDashboard(req.user.id, req.query));
   } catch (error) {
     console.error('Dashboard error:', error);
+    serverError(res, error, req);
+  }
+});
+
+// A financial year as a PDF report: ?fy=2026 (the year it starts in, so
+// 2026-27), &lang=ml|en (Malayalam unless asked otherwise). The same figures
+// as /dashboard?fy=.
+router.get('/financial-year', authenticateToken, async (req, res) => {
+  try {
+    const fy = Number(req.query.fy);
+    const lang = req.query.lang === 'en' ? 'en' : 'ml';
+    const report = Number.isInteger(fy)
+      ? await financialYearReportPdf({ userId: req.user.id, fy, lang })
+      : null;
+    if (!report) {
+      return res.status(400).json({ message: 'സാമ്പത്തിക വർഷം ശരിയല്ല' });
+    }
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', contentDisposition(
+      pdfFilename(null, 'year', report.name, lang),
+      `financial-year-${report.name}.pdf`
+    ));
+    res.send(report.buffer);
+  } catch (error) {
+    console.error('Financial year report error:', error);
     serverError(res, error, req);
   }
 });

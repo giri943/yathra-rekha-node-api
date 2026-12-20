@@ -146,6 +146,7 @@ function periodText(start, end, lang) {
 const FILE_WORDS = {
   bill: { ml: 'ബിൽ', en: 'Bill' },
   salary: { ml: 'ശമ്പള കണക്ക്', en: 'Salary statement' },
+  year: { ml: 'സാമ്പത്തിക വർഷ റിപ്പോർട്ട്', en: 'Financial year report' },
 };
 
 /**
