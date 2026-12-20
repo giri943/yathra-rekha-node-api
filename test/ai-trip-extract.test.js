@@ -33,6 +33,7 @@ test('cleanExtraction: a full savari trip keeps every value, with ids for keys',
   });
   assert.equal(clean({ isTrip: true, driverSalaryPaid: false }).salaryPaid, undefined, 'not paid is the default');
   assert.equal(clean({ isTrip: true, driverSalaryPaid: 'yes' }).salaryPaid, undefined);
+  assert.equal(clean({ isTrip: true, driverSalary: 0 }).salary, undefined, 'an unstated salary the model filled with 0');
 });
 
 test('cleanExtraction: not a trip, or no answer, is { isTrip: false }', () => {
@@ -260,4 +261,60 @@ test('gemini: a busy or slow model hands over to the fallback, once', async (t) 
   answers(503, 200);
   await assert.rejects(ask(), { reason: 'overloaded' });
   assert.equal(urls.length, 1);
+});
+
+// ------------------------------------------------------------------ voice
+
+test('buildRequest: typed messages are asked exactly as before; voice adds the audio', () => {
+  const typed = tx.buildRequest({ text: 'P1 45230 45410' }, { today, candidates });
+  assert.equal(typed.system, tx.SYSTEM);
+  assert.equal(typed.schema, tx.TRIP_SCHEMA);
+  assert.deepEqual(typed.parts, [{ text: tx.buildUserText('P1 45230 45410', { today, candidates }) }]);
+  assert.equal(tx.TRIP_SCHEMA.properties.transcript, undefined, 'typed schema unchanged');
+
+  const voice = tx.buildRequest({ audio: { mimeType: 'audio/ogg', data: 'AAAA' } }, { today, candidates });
+  assert.equal(voice.system, tx.VOICE_SYSTEM);
+  assert.ok(tx.VOICE_SYSTEM.startsWith(tx.SYSTEM), 'the same rules, plus how to listen');
+  assert.equal(voice.schema, tx.VOICE_SCHEMA);
+  assert.equal(Object.keys(tx.VOICE_SCHEMA.properties)[0], 'transcript', 'written first: listen, then extract');
+  for (const key of Object.keys(tx.TRIP_SCHEMA.properties)) assert.ok(tx.VOICE_SCHEMA.properties[key]);
+  assert.match(voice.parts[0].text, /MESSAGE:\n\(the attached voice note\)$/);
+  assert.match(voice.parts[0].text, /v1: P1/);
+  assert.deepEqual(voice.parts[1], { inlineData: { mimeType: 'audio/ogg', data: 'AAAA' } });
+});
+
+test('cleanTranscript: tidied, empty or overlong is null', () => {
+  assert.equal(tx.cleanTranscript('  ഇന്ന്   P1  '), 'ഇന്ന് P1');
+  assert.equal(tx.cleanTranscript(''), null);
+  assert.equal(tx.cleanTranscript(42), null);
+  assert.equal(tx.cleanTranscript('x'.repeat(1001)), null);
+});
+
+test('extractTrip: a voice note goes as audio and comes back with what was heard', async (t) => {
+  process.env.GEMINI_API_KEY = 'test-key';
+  const logged = [];
+  const realLog = console.log;
+  console.log = (line) => logged.push(line);
+  t.after(() => {
+    console.log = realLog;
+    globalThis.fetch = realFetch;
+    delete process.env.GEMINI_API_KEY;
+  });
+  let body;
+  globalThis.fetch = async (url, options) => {
+    body = JSON.parse(options.body);
+    return reply(200, {
+      candidates: [{ content: { parts: [{ text: JSON.stringify({ transcript: 'ഇന്ന് പി വൺ 45230 45310', isTrip: true, vehicleKey: 'v1' }) }] } }]
+    })();
+  };
+  const result = await tx.extractTrip({ audio: { mimeType: 'audio/ogg', data: 'T2dnUw==' } }, { today, candidates });
+  assert.deepEqual(result.draft, { isTrip: true, vehicleId: 'veh-a' });
+  assert.equal(result.transcript, 'ഇന്ന് പി വൺ 45230 45310');
+  assert.deepEqual(body.contents[0].parts[1], { inlineData: { mimeType: 'audio/ogg', data: 'T2dnUw==' } });
+  assert.deepEqual(body.generationConfig.responseJsonSchema, tx.VOICE_SCHEMA);
+  assert.equal(JSON.parse(logged.at(-1).replace(/^\[ai\] /, '')).feature, 'trip-voice');
+  assert.ok(!logged.join('').includes('T2dnUw'), 'the audio is never logged');
+
+  const typed = await tx.extractTrip('P1 45230 45310', { today, candidates });
+  assert.equal(typed.transcript, null, 'no transcript for a typed message');
 });

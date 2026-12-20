@@ -625,5 +625,656 @@
     "ms": 2073,
     "model": "gemini-3.1-flash-lite",
     "at": "2026-12-19T13:53:59.262Z"
+  },
+  "d89fdbdc210f73ba27940401d086e1d7839854a6d50b6b10db89b82738d0ed5b": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v1",
+      "driverKey": "d1",
+      "date": "2026-12-18",
+      "startKm": 45230,
+      "endKm": 45410,
+      "fromPlace": "ആലുവ",
+      "toPlace": "airport",
+      "clientName": "Anoop",
+      "fare": 1500
+    },
+    "usage": {
+      "inputTokens": 1605,
+      "outputTokens": 124,
+      "thinkingTokens": 738
+    },
+    "ms": 4547,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:38:08.550Z"
+  },
+  "ccccd77b68e5d0a8e96b4eff53c1cceef7739289bc7853ada5f88318514c203b": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v2",
+      "driverKey": "d3",
+      "date": "2026-12-18",
+      "startKm": 23100,
+      "endKm": 23142,
+      "fromPlace": "kakkanad",
+      "toPlace": "vytila",
+      "clientName": "Meera",
+      "clientMobile": "9447012345"
+    },
+    "usage": {
+      "inputTokens": 1613,
+      "outputTokens": 134,
+      "thinkingTokens": 147
+    },
+    "ms": 1844,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:38:15.405Z"
+  },
+  "63e4a05589856e1da8d7d0bf295501d0c80844cd4a28629e2cdb4cd4ed1fb7c2": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v1",
+      "driverKey": "d2",
+      "date": "2026-12-19",
+      "startKm": 45410,
+      "endKm": 45580,
+      "fromPlace": "Kochi airport",
+      "toPlace": "Munnar",
+      "clientName": "John",
+      "fare": 4200
+    },
+    "usage": {
+      "inputTokens": 1605,
+      "outputTokens": 125,
+      "thinkingTokens": 141
+    },
+    "ms": 2235,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:38:22.645Z"
+  },
+  "fd97a9805925e221fab9a0cf318e1b5df8a26edfa5c04b8e65b46a07df6ecca3": {
+    "data": {
+      "isTrip": true,
+      "tripType": "contract",
+      "contractKey": "c1",
+      "driverKey": "d1",
+      "date": "2026-12-19",
+      "startKm": 45580,
+      "endKm": 45620,
+      "fromPlace": "സ്കൂൾ",
+      "toPlace": "കാക്കനാട്"
+    },
+    "usage": {
+      "inputTokens": 1602,
+      "outputTokens": 106,
+      "thinkingTokens": 505
+    },
+    "ms": 2482,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:38:30.143Z"
+  },
+  "5f2f188e39a44e600e358d8712468c8f93c653a5b2667af477fdf7c3a1bb11d4": {
+    "data": {
+      "isTrip": true,
+      "tripType": "contract",
+      "contractKey": "c2",
+      "vehicleKey": "v2",
+      "driverKey": "d3",
+      "date": "2026-12-18",
+      "startKm": 23142,
+      "endKm": 23190
+    },
+    "usage": {
+      "inputTokens": 1592,
+      "outputTokens": 92,
+      "thinkingTokens": 693
+    },
+    "ms": 2462,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:38:37.620Z"
+  },
+  "f88046fc8c3a76aa2bf2f6d5120fecba012eb9123af886deb5fcb9a7c3c002ab": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v1",
+      "driverKey": "d1",
+      "distanceKm": 18,
+      "fromPlace": "Aluva",
+      "toPlace": "Angamaly",
+      "clientName": "Shaji"
+    },
+    "usage": {
+      "inputTokens": 1589,
+      "outputTokens": 82,
+      "thinkingTokens": 821
+    },
+    "ms": 5540,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:38:48.169Z"
+  },
+  "91385b2ace889057f4f5dd2fb33610c160896f043cd6abeb04c939a2a58353ae": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v3",
+      "driverKey": "d2",
+      "date": "2026-12-19",
+      "startKm": 88100,
+      "endKm": 88420,
+      "fromPlace": "Edappally",
+      "toPlace": "Guruvayur",
+      "fare": 9000
+    },
+    "usage": {
+      "inputTokens": 1604,
+      "outputTokens": 117,
+      "thinkingTokens": 300
+    },
+    "ms": 1636,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:38:54.810Z"
+  },
+  "150920afcb057bab1357c138475ead9d6194dcc68de2f9a444475b9534f91847": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v1",
+      "date": "2026-12-18",
+      "startKm": 45620,
+      "endKm": 45700,
+      "fromPlace": "Aluva",
+      "toPlace": "Kaloor"
+    },
+    "usage": {
+      "inputTokens": 1597,
+      "outputTokens": 95,
+      "thinkingTokens": 134
+    },
+    "ms": 2222,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:39:02.043Z"
+  },
+  "e6940dcf899e9690995e01018d9e6020e9538bbc5284625a5bee4f30d3f58349": {
+    "data": {
+      "isTrip": true,
+      "tripType": "unknown",
+      "date": "2026-12-19",
+      "startKm": 1200,
+      "endKm": 1260,
+      "driverSalary": 0
+    },
+    "usage": {
+      "inputTokens": 1593,
+      "outputTokens": 69,
+      "thinkingTokens": 110
+    },
+    "ms": 1832,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:39:08.877Z"
+  },
+  "b3b0a7f8d47aeee32cae462a883b3cb0a309eec300ce8463df32453336cc423f": {
+    "data": {
+      "isTrip": false
+    },
+    "usage": {
+      "inputTokens": 1583,
+      "outputTokens": 10,
+      "thinkingTokens": 275
+    },
+    "ms": 2028,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:39:15.916Z"
+  },
+  "c190300028369ee4be55597dd805b0264be171d792fbc2af98b49615868d59a5": {
+    "data": {
+      "isTrip": false
+    },
+    "usage": {
+      "inputTokens": 1584,
+      "outputTokens": 10,
+      "thinkingTokens": 290
+    },
+    "ms": 1688,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:39:22.616Z"
+  },
+  "1789909bbc2097d105112d67b48089686b84452f0383b058d169682675c6fd94": {
+    "data": {
+      "isTrip": false
+    },
+    "usage": {
+      "inputTokens": 1583,
+      "outputTokens": 10,
+      "thinkingTokens": 122
+    },
+    "ms": 1450,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:39:29.070Z"
+  },
+  "6f505f05ae5b98c984123f00b269af347d4efe6c618249f94addb9717f875eef": {
+    "data": {
+      "isTrip": false
+    },
+    "usage": {
+      "inputTokens": 1581,
+      "outputTokens": 10,
+      "thinkingTokens": 254
+    },
+    "ms": 1525,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:39:35.601Z"
+  },
+  "35db4d7d1c4b083a7fa0a92430b0b46ea9140c66aefe4a03801771efdda85874": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v2",
+      "driverKey": "d3",
+      "date": "2026-12-17",
+      "startKm": 23190,
+      "endKm": 23300,
+      "fromPlace": "തൃശ്ശൂർ",
+      "toPlace": "പാലക്കാട്",
+      "clientName": "ജോസ്"
+    },
+    "usage": {
+      "inputTokens": 1606,
+      "outputTokens": 118,
+      "thinkingTokens": 150
+    },
+    "ms": 1464,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:39:42.069Z"
+  },
+  "0e81b2ec7e601337b7eeaacef47adbc58b20d9eba61ac8ebff7672039604b1e2": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v1",
+      "driverKey": "d1",
+      "date": "2026-12-19",
+      "startKm": 45700,
+      "endKm": 45716,
+      "fromPlace": "Fort Kochi",
+      "toPlace": "Marine Drive",
+      "clientName": "Tom",
+      "discountPercent": 10
+    },
+    "usage": {
+      "inputTokens": 1600,
+      "outputTokens": 122,
+      "thinkingTokens": 125
+    },
+    "ms": 1888,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:39:48.966Z"
+  },
+  "0f07bd33e3c7deaaac5744af878e5be389de96100da66a9d77f689b79bde8579": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v2",
+      "driverKey": "d3",
+      "date": "2026-12-18",
+      "startKm": 23300,
+      "endKm": 23340,
+      "fromPlace": "Kaloor",
+      "toPlace": "Nedumbassery",
+      "clientName": "Ali",
+      "driverSalary": 400
+    },
+    "usage": {
+      "inputTokens": 1607,
+      "outputTokens": 126,
+      "thinkingTokens": 806
+    },
+    "ms": 7582,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:40:01.555Z"
+  },
+  "80c63685f13f3fceafbad73e6e187d48ec89cd62b2a7970f8d6be2bdf1459c4e": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v1",
+      "driverKey": "d1",
+      "date": "2026-12-19",
+      "startKm": 45750,
+      "endKm": 45800
+    },
+    "usage": {
+      "inputTokens": 1587,
+      "outputTokens": 83,
+      "thinkingTokens": 796
+    },
+    "ms": 4575,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:40:11.142Z"
+  },
+  "b949534db6023b48d5433751822159bdb40fcf16127b4f460728293fab9b2313": {
+    "data": {
+      "isTrip": true,
+      "tripType": "unknown",
+      "vehicleKey": "v2",
+      "driverKey": "d3",
+      "date": "2026-12-19",
+      "startKm": 23400
+    },
+    "usage": {
+      "inputTokens": 1583,
+      "outputTokens": 69,
+      "thinkingTokens": 116
+    },
+    "ms": 1316,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:40:17.470Z"
+  },
+  "f880c1d91bd0a59683912fbac01ac2025b1f2a3af2ef16ad369563a102c67d0a": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v1",
+      "driverKey": "d1",
+      "date": "2026-12-19",
+      "startKm": 45900,
+      "endKm": 45930,
+      "fromPlace": "ആലുവ",
+      "toPlace": "എറണാകുളം"
+    },
+    "usage": {
+      "inputTokens": 1595,
+      "outputTokens": 108,
+      "thinkingTokens": 709
+    },
+    "ms": 5685,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:40:28.159Z"
+  },
+  "e1bdc1f3756a03bbf08f7d7a16358bb15562edcb5aaf2d054e276ada93da91c3": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v1",
+      "driverKey": "d1",
+      "date": "2026-12-16",
+      "startKm": 45930,
+      "endKm": 46010,
+      "fromPlace": "Aluva",
+      "toPlace": "Perumbavoor"
+    },
+    "usage": {
+      "inputTokens": 1597,
+      "outputTokens": 106,
+      "thinkingTokens": 161
+    },
+    "ms": 1511,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:40:34.676Z"
+  },
+  "46fe965a025441ef6af120ac7b8a40058537a3ca825586e338394647cfc438ac": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v2",
+      "driverKey": "d3",
+      "date": "2026-12-18",
+      "startKm": 23400,
+      "endKm": 23432,
+      "fromPlace": "Vytila",
+      "toPlace": "Airport",
+      "clientName": "Priya",
+      "clientMobile": "9876500011",
+      "fare": 900
+    },
+    "usage": {
+      "inputTokens": 1612,
+      "outputTokens": 141,
+      "thinkingTokens": 802
+    },
+    "ms": 2653,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:40:42.333Z"
+  },
+  "c34fb5e0986e5b56dcc17c7b59bfb424c0eb940b1719f43adbe26e8e25b4b7da": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v2",
+      "driverKey": "d2",
+      "date": "2026-12-19",
+      "startKm": 23432,
+      "endKm": 23450,
+      "fromPlace": "കലൂർ",
+      "toPlace": "ഇൻഫോപാർക്ക്",
+      "clientName": "ആൻ്റണി"
+    },
+    "usage": {
+      "inputTokens": 1605,
+      "outputTokens": 121,
+      "thinkingTokens": 563
+    },
+    "ms": 2365,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:40:49.703Z"
+  },
+  "0d4f40d8bcb9ee5e45a2d4e1226bf78352a3799c31a8ebb1d59844a2b484171f": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v3",
+      "driverKey": "d2",
+      "date": "2026-12-18",
+      "toPlace": "Munnar"
+    },
+    "usage": {
+      "inputTokens": 1578,
+      "outputTokens": 69,
+      "thinkingTokens": 139
+    },
+    "ms": 1397,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:40:56.114Z"
+  },
+  "399cddfbf1602fdf2f5640043ce28857f8d2b98f7f66b65383b2c19a22cd7ca2": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v1",
+      "date": "2026-12-19",
+      "startKm": 46010,
+      "endKm": 46080,
+      "fromPlace": "Aluva",
+      "toPlace": "Kaloor"
+    },
+    "usage": {
+      "inputTokens": 1598,
+      "outputTokens": 95,
+      "thinkingTokens": 767
+    },
+    "ms": 3268,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:41:04.394Z"
+  },
+  "8b6665aa5bc432d4548ce893c4dd0d346c76f2928480c0279b5fd2f3ffff7bbf": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v2",
+      "date": "2026-12-19",
+      "startKm": 23450,
+      "endKm": 23500,
+      "fromPlace": "Kaloor",
+      "toPlace": "Vytila"
+    },
+    "usage": {
+      "inputTokens": 1598,
+      "outputTokens": 97,
+      "thinkingTokens": 659
+    },
+    "ms": 2653,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:41:12.058Z"
+  },
+  "c0e53e7aea17f072b846fe4ebe19b1be8746fcf315ae450d1b842ab4c171dbbf": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v1",
+      "date": "2026-12-18",
+      "startKm": 46080,
+      "endKm": 46150,
+      "fromPlace": "ആലുവ",
+      "toPlace": "കളമശ്ശേരി"
+    },
+    "usage": {
+      "inputTokens": 1605,
+      "outputTokens": 97,
+      "thinkingTokens": 696
+    },
+    "ms": 2709,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:41:19.778Z"
+  },
+  "58cb9e4fe3d3c8dac6f8a1a0fec8cde81b93656e05560234d9e0d4387ca9d25c": {
+    "data": {
+      "isTrip": true,
+      "tripType": "contract",
+      "contractKey": "c3",
+      "driverKey": "d4",
+      "date": "2026-12-19",
+      "startKm": 288,
+      "endKm": 300,
+      "fromPlace": "ഗ്യാരേജ്",
+      "toPlace": "പ്ലാന്റേഷൻ 8ാം ഡിവിഷൻ",
+      "driverSalary": 300,
+      "driverSalaryPaid": true
+    },
+    "usage": {
+      "inputTokens": 1666,
+      "outputTokens": 128,
+      "thinkingTokens": 152
+    },
+    "ms": 1750,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:41:26.542Z"
+  },
+  "72a8de9a0b631c9bca6047cb9713087b4414ee652639d9e78e22a64853ff13da": {
+    "data": {
+      "isTrip": true,
+      "tripType": "contract",
+      "contractKey": "c3",
+      "driverKey": "d5",
+      "date": "2026-12-15",
+      "startKm": 240,
+      "endKm": 252,
+      "fromPlace": "ഗ്യാരേജ്",
+      "toPlace": "പ്ലാന്റേഷൻ 8ാം ഡിവിഷൻ"
+    },
+    "usage": {
+      "inputTokens": 1640,
+      "outputTokens": 109,
+      "thinkingTokens": 699
+    },
+    "ms": 4125,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:41:35.679Z"
+  },
+  "73baeceaf2342e882bcfc3816f1d051d3cb0ab943d0c0d665a351b9b84a771d8": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v4",
+      "driverKey": "d5",
+      "date": "2026-12-19",
+      "startKm": 355,
+      "endKm": 380,
+      "toPlace": "പത്തനംതിട്ട",
+      "clientName": "പ്രദീപ്",
+      "fare": 1800,
+      "driverSalary": 400,
+      "driverSalaryPaid": true
+    },
+    "usage": {
+      "inputTokens": 1661,
+      "outputTokens": 134,
+      "thinkingTokens": 808
+    },
+    "ms": 2666,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:41:43.361Z"
+  },
+  "e03889636055cf48ed539c0003df31d2e9ea1198f322460060d61f752305d24b": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v2",
+      "driverKey": "d4",
+      "date": "2026-12-17",
+      "startKm": 23500,
+      "endKm": 23610,
+      "toPlace": "കോട്ടയം",
+      "clientName": "ഷാജി",
+      "fare": 2500,
+      "driverSalary": 600
+    },
+    "usage": {
+      "inputTokens": 1644,
+      "outputTokens": 127,
+      "thinkingTokens": 811
+    },
+    "ms": 3108,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:41:51.481Z"
+  },
+  "0772261dbed601c3f1c01736dabfe3cfefa72b2495f3f4e137296cb600893eeb": {
+    "data": {
+      "isTrip": true,
+      "tripType": "savari",
+      "vehicleKey": "v1",
+      "driverKey": "d1",
+      "date": "2026-12-15",
+      "startKm": 46150,
+      "endKm": 46175,
+      "fromPlace": "ആലുവ",
+      "toPlace": "എറണാകുളം",
+      "clientName": "ബിജു",
+      "fare": 700
+    },
+    "usage": {
+      "inputTokens": 1633,
+      "outputTokens": 128,
+      "thinkingTokens": 559
+    },
+    "ms": 2404,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:41:58.890Z"
+  },
+  "ace58005cde85e21a33ae20733522b6b54d55b8626f96ede8c46c01a3983bccc": {
+    "data": {
+      "isTrip": true,
+      "tripType": "contract",
+      "contractKey": "c4",
+      "vehicleKey": "v1",
+      "driverKey": "d4",
+      "date": "2026-12-19",
+      "startKm": 255,
+      "endKm": 285,
+      "fromPlace": "വി കോട്ടയം ഗ്യാരേജ്",
+      "toPlace": "സെന്റ് ജോസഫ്സ് സ്കൂൾ",
+      "driverSalary": 300,
+      "driverSalaryPaid": true
+    },
+    "usage": {
+      "inputTokens": 1670,
+      "outputTokens": 141,
+      "thinkingTokens": 122
+    },
+    "ms": 1243,
+    "model": "gemini-3.1-flash-lite",
+    "at": "2026-12-19T18:42:05.142Z"
   }
 }

@@ -28,6 +28,7 @@ const { normaliseName } = require('../../utils/names');
 const { safeSend, sendToChats, safeEdit, safeEditMarkup } = require('./send');
 const entry = require('./entry');
 const aiEntry = require('./aiEntry');
+const gemini = require('../ai/gemini');
 const vehicles = require('./vehicles');
 const apiSathi = require('../apiSathi');
 const ef = require('./entryFormat');
@@ -636,6 +637,14 @@ async function handleMessage(message) {
   if (text === '/stop') {
     await TelegramLink.deleteOne({ chatId });
     return safeSend(chatId, fmt.UNLINKED, { reply_markup: { remove_keyboard: true } });
+  }
+
+  // A voice note (only with AI set up; otherwise as before). A step waiting
+  // for a typed answer keeps waiting; otherwise it may be a whole trip.
+  if (message.voice && gemini.isEnabled()) {
+    if (renewWaiting(link) || entry.flowAlive(link.flow)) return aiEntry.voiceDuringEntry(chatId);
+    if (await aiEntry.tryTripFromVoice(link, chatId, message)) return null;
+    return entry.sendMenu(chatId, fmt.firstName(fmt.chatName(message.from || message.chat)), fmt.QUICK_KEYBOARD);
   }
 
   const oldButton = fmt.OLD_BUTTONS[text];

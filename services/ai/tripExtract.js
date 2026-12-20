@@ -76,7 +76,8 @@ Rules:
 - Pick vehicleKey, driverKey and contractKey ONLY from the lists given, by key. Match across scripts ("രാജു" = "Raju", "പി 1" = "P1"), by plate with or without spaces ("KL3Q5657" = "KL 03 Q 5657", "1003" = "KL 07 B 1003") and by the vehicle's model ("ജീപ്പ്" = Jeep). If unsure or nothing matches, leave the field out. Never make up a key.
 - km readings: a number labelled as the start or end reading is startKm or endKm, whatever its size (3-digit readings happen). Unlabelled: two large numbers together are usually the readings, smaller = startKm, larger = endKm. A single number followed by km is distanceKm.
 - Money: a number labelled as the fare (കൂലി, വാങ്ങി, rs or ₹ next to the customer) is fare; one labelled as driver pay (ശമ്പളം, ഡ്രൈവർക്ക്) is driverSalary. Never use one number for two fields: in "അവസാന കിലോമീറ്റർ 300 ... ഡ്രൈവർക്ക് 300 രൂപ" the first 300 is endKm and the second is driverSalary.
-- Who drove: a name with ഓടിച്ചു / oodichu / "drove" / "driver" is the driver, never the customer. If that driver is not in DRIVERS, leave driverKey out and do not put the name anywhere else.
+- Who drove: a name with ഓടിച്ചു / oodichu / "drove" / "driver" is the driver, never the customer. If that driver is not in DRIVERS, leave driverKey out and do not put the name anywhere else. A name on its own, with no word saying who it is, that matches DRIVERS is the driver ("P1 ഇന്ന് 1200 1260 രാജു": Raju drove).
+- A vehicle, driver or contract that is not in the lists leaves only its own field out: still read everything else in the message.
 - One answer or none: if the message offers a choice or doubt for a field ("Raju allenkil Binu", "Raju or Binu", "P1 aano P2 aano", a question mark), leave that field out. Do not pick one.
 - If a number's meaning is unclear, leave it out. Leaving a field out is always better than guessing; the user is asked for anything missing.
 - date: work it out from TODAY. "ഡിസംബർ 15" / "15-ന്" / "15-ാം തീയതി" / "15/12": a day without a month or year is the latest such day not after TODAY. A weekday ("കഴിഞ്ഞ വ്യാഴാഴ്ച", "last Thursday", "വ്യാഴാഴ്ച") is the most recent such day before TODAY. Month names: ജനുവരി, ഫെബ്രുവരി, മാർച്ച്, ഏപ്രിൽ, മേയ്, ജൂൺ, ജൂലൈ, ഓഗസ്റ്റ്, സെപ്റ്റംബർ, ഒക്ടോബർ, നവംബർ, ഡിസംബർ. Leave date out if no day is mentioned.
@@ -84,6 +85,29 @@ Rules:
 - Messages may come from voice typing, with words misheard ("ഓട്ടോ മോഡി" for "ഓട്ടം", repeated words, no punctuation). Read for the meaning; the rules above still apply.
 - Names: write the customer's name in its plain form, without endings like -ാണ് / -ആണ് ("പ്രയാഗാണ്" → "പ്രയാഗ്").
 - isTrip is false for greetings, questions, expenses (fuel, repairs), salary payments on their own, or anything that is not a trip record. Then leave the other fields out.`;
+
+/**
+ * For a voice note: the same rules, plus how to listen. Kept apart from
+ * SYSTEM (and the schema apart from TRIP_SCHEMA) so typed messages are asked
+ * exactly as before, and their cached eval answers stay valid.
+ */
+const VOICE_SYSTEM = `${SYSTEM}
+
+VOICE NOTE: the message is the attached audio, a voice note spoken in Malayalam, English or both.
+- First write transcript: what was said, word for word, in the script it was spoken in (Malayalam words in Malayalam script, English words in English), with every number written as digits. Leave out only "ആ", "ഉം" and similar sounds.
+- Then extract the trip from what was said, by the rules above.
+- Numbers are often spoken as words: "നാല്പത്തയ്യായിരത്തി ഇരുനൂറ്റി മുപ്പത്" = 45230, "ആയിരത്തി ഇരുനൂറ്" = 1200, "മുന്നൂറ്റി അമ്പത്തഞ്ച്" = 355, "twenty three thousand six hundred" = 23600. A phone number is often read one digit at a time ("ഒമ്പത് നാല് നാല് ഏഴ്..." = 9447...).
+- "പി വൺ" / "പി ടു" are the short names P1 / P2.
+- If the speaker corrects themselves ("പി ടു... അല്ല അല്ല, പി വൺ"), use the correction.
+- If the audio is silent, too unclear to follow, or not about a trip, isTrip is false; still write the transcript of whatever could be heard.`;
+
+const VOICE_SCHEMA = {
+  ...TRIP_SCHEMA,
+  properties: {
+    transcript: { type: 'string', description: 'What was said, word for word, numbers as digits.' },
+    ...TRIP_SCHEMA.properties
+  }
+};
 
 /** The user turn: today, the lists, and the message. */
 function buildUserText(text, { today, candidates }) {
@@ -101,7 +125,7 @@ function buildUserText(text, { today, candidates }) {
     list(candidates.contracts, (c) => c.name),
     '',
     'MESSAGE:',
-    String(text)
+    text === null ? '(the attached voice note)' : String(text)
   ].join('\n');
 }
 
@@ -191,7 +215,9 @@ function cleanExtraction(raw, { today, candidates }) {
     if (inRange(raw.fare, 1, MAX_MONEY)) draft.fare = Math.round(raw.fare);
     if (inRange(raw.discountPercent, 0, 100)) draft.discountPercent = raw.discountPercent;
   }
-  if (inRange(raw.driverSalary, 0, MAX_MONEY)) draft.salary = Math.round(raw.driverSalary);
+  // From 1, like the fare: models fill an unstated salary with 0. A real 0
+  // (the owner drove) is typed in the salary step instead.
+  if (inRange(raw.driverSalary, 1, MAX_MONEY)) draft.salary = Math.round(raw.driverSalary);
   if (raw.driverSalaryPaid === true) draft.salaryPaid = true;
 
   const notes = text(raw.notes, 500);
@@ -199,25 +225,52 @@ function cleanExtraction(raw, { today, candidates }) {
   return draft;
 }
 
+/** What the model says it heard, tidied, or null. */
+const cleanTranscript = (value) => text(value, 1000);
+
 /**
- * Reads [text] into a draft (see cleanExtraction). [today]: business "now".
- * [candidates]: from makeCandidates. Throws gemini.AiError when the model
- * can't be reached or answers badly; the caller falls back to the
- * step-by-step entry.
+ * The request for one message: typed [text], or a voice note [audio]
+ * ({ mimeType, data } with data as base64). Shared with the eval.
  */
-async function extractTrip(text, { today, candidates }) {
-  const { data } = await gemini.generateJson({
-    feature: 'trip-extract',
-    system: SYSTEM,
-    parts: [{ text: buildUserText(text, { today, candidates }) }],
-    schema: TRIP_SCHEMA
-  });
-  return { raw: data, draft: cleanExtraction(data, { today, candidates }) };
+function buildRequest({ text: typed = null, audio = null }, { today, candidates }) {
+  if (audio) {
+    return {
+      system: VOICE_SYSTEM,
+      schema: VOICE_SCHEMA,
+      parts: [
+        { text: buildUserText(null, { today, candidates }) },
+        { inlineData: { mimeType: audio.mimeType, data: audio.data } }
+      ]
+    };
+  }
+  return { system: SYSTEM, schema: TRIP_SCHEMA, parts: [{ text: buildUserText(typed, { today, candidates }) }] };
+}
+
+/**
+ * Reads a typed message ([input] a string) or a voice note ([input]
+ * { audio: { mimeType, data } }) into a draft (see cleanExtraction), with the
+ * transcript for a voice note. [today]: business "now". [candidates]: from
+ * makeCandidates. Throws gemini.AiError when the model can't be reached or
+ * answers badly; the caller falls back to the menu.
+ */
+async function extractTrip(input, { today, candidates }) {
+  const voice = typeof input === 'object' && input !== null && Boolean(input.audio);
+  const request = buildRequest(voice ? input : { text: input }, { today, candidates });
+  const { data } = await gemini.generateJson({ feature: voice ? 'trip-voice' : 'trip-extract', ...request });
+  return {
+    raw: data,
+    draft: cleanExtraction(data, { today, candidates }),
+    transcript: voice ? cleanTranscript(data?.transcript) : null
+  };
 }
 
 module.exports = {
   TRIP_SCHEMA,
   SYSTEM,
+  VOICE_SCHEMA,
+  VOICE_SYSTEM,
+  buildRequest,
+  cleanTranscript,
   buildUserText,
   makeCandidates,
   cleanExtraction,
