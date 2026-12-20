@@ -1,0 +1,2020 @@
+{
+  "summary": {
+    "model": "gemini-3.1-flash-lite",
+    "thinking": "low",
+    "cases": 32,
+    "askedThisRun": 32,
+    "tokensSpentThisRun": 68689,
+    "errors": 0,
+    "exact": "96.9%",
+    "isTrip": "100.0%",
+    "fieldAccuracy": "99.6%",
+    "guessedFields": 1,
+    "avgMs": 2683,
+    "slowestMs": 7582,
+    "inputTokens": 51416,
+    "outputTokens": 3103,
+    "thinkingTokens": 14170
+  },
+  "results": [
+    {
+      "id": "ml-savari-full",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "savari",
+          "have": "savari"
+        },
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p1",
+          "have": "veh-p1"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-raju",
+          "have": "drv-raju"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-18",
+          "have": "2026-12-18"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 45230,
+          "have": 45230
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 45410,
+          "have": 45410
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "ആലുവ",
+          "have": "ആലുവ"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "airport",
+          "have": "airport"
+        },
+        {
+          "field": "clientName",
+          "verdict": "correct",
+          "want": "Anoop",
+          "have": "Anoop"
+        },
+        {
+          "field": "fare",
+          "verdict": "correct",
+          "want": 1500,
+          "have": 1500
+        }
+      ],
+      "ms": 4547,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v1",
+        "driverKey": "d1",
+        "date": "2026-12-18",
+        "startKm": 45230,
+        "endKm": 45410,
+        "fromPlace": "ആലുവ",
+        "toPlace": "airport",
+        "clientName": "Anoop",
+        "fare": 1500
+      }
+    },
+    {
+      "id": "manglish-savari-phone",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "savari",
+          "have": "savari"
+        },
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p2",
+          "have": "veh-p2"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-binu",
+          "have": "drv-binu"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-18",
+          "have": "2026-12-18"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 23100,
+          "have": 23100
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 23142,
+          "have": 23142
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "kakkanad",
+          "have": "kakkanad"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "vytila",
+          "have": "vytila"
+        },
+        {
+          "field": "clientName",
+          "verdict": "correct",
+          "want": "Meera",
+          "have": "Meera"
+        },
+        {
+          "field": "clientMobile",
+          "verdict": "correct",
+          "want": "9447012345",
+          "have": "9447012345"
+        }
+      ],
+      "ms": 1844,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v2",
+        "driverKey": "d3",
+        "date": "2026-12-18",
+        "startKm": 23100,
+        "endKm": 23142,
+        "fromPlace": "kakkanad",
+        "toPlace": "vytila",
+        "clientName": "Meera",
+        "clientMobile": "9447012345"
+      }
+    },
+    {
+      "id": "english-savari-partial-driver-name",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "savari",
+          "have": "savari"
+        },
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p1",
+          "have": "veh-p1"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-suresh",
+          "have": "drv-suresh"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-19",
+          "have": "2026-12-19"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 45410,
+          "have": 45410
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 45580,
+          "have": 45580
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "Kochi airport",
+          "have": "Kochi airport"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "Munnar",
+          "have": "Munnar"
+        },
+        {
+          "field": "clientName",
+          "verdict": "correct",
+          "want": "John",
+          "have": "John"
+        },
+        {
+          "field": "fare",
+          "verdict": "correct",
+          "want": 4200,
+          "have": 4200
+        }
+      ],
+      "ms": 2235,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v1",
+        "driverKey": "d2",
+        "date": "2026-12-19",
+        "startKm": 45410,
+        "endKm": 45580,
+        "fromPlace": "Kochi airport",
+        "toPlace": "Munnar",
+        "clientName": "John",
+        "fare": 4200
+      }
+    },
+    {
+      "id": "ml-contract",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "contract",
+          "have": "contract"
+        },
+        {
+          "field": "contractId",
+          "verdict": "correct",
+          "want": "con-abc",
+          "have": "con-abc"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-raju",
+          "have": "drv-raju"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-19",
+          "have": "2026-12-19"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 45580,
+          "have": 45580
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 45620,
+          "have": 45620
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "സ്കൂൾ",
+          "have": "സ്കൂൾ"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "കാക്കനാട്",
+          "have": "കാക്കനാട്"
+        }
+      ],
+      "ms": 2482,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "contract",
+        "contractKey": "c1",
+        "driverKey": "d1",
+        "date": "2026-12-19",
+        "startKm": 45580,
+        "endKm": 45620,
+        "fromPlace": "സ്കൂൾ",
+        "toPlace": "കാക്കനാട്"
+      }
+    },
+    {
+      "id": "manglish-contract-dash-km",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "contract",
+          "have": "contract"
+        },
+        {
+          "field": "contractId",
+          "verdict": "correct",
+          "want": "con-infopark",
+          "have": "con-infopark"
+        },
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p2",
+          "have": "veh-p2"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-binu",
+          "have": "drv-binu"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-18",
+          "have": "2026-12-18"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 23142,
+          "have": 23142
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 23190,
+          "have": 23190
+        }
+      ],
+      "ms": 2462,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "contract",
+        "contractKey": "c2",
+        "vehicleKey": "v2",
+        "driverKey": "d3",
+        "date": "2026-12-18",
+        "startKm": 23142,
+        "endKm": 23190
+      }
+    },
+    {
+      "id": "distance-only",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "savari",
+          "have": "savari"
+        },
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p1",
+          "have": "veh-p1"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-raju",
+          "have": "drv-raju"
+        },
+        {
+          "field": "distanceKm",
+          "verdict": "correct",
+          "want": 18,
+          "have": 18
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "Aluva",
+          "have": "Aluva"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "Angamaly",
+          "have": "Angamaly"
+        },
+        {
+          "field": "clientName",
+          "verdict": "correct",
+          "want": "Shaji",
+          "have": "Shaji"
+        }
+      ],
+      "ms": 5540,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v1",
+        "driverKey": "d1",
+        "distanceKm": 18,
+        "fromPlace": "Aluva",
+        "toPlace": "Angamaly",
+        "clientName": "Shaji"
+      }
+    },
+    {
+      "id": "vehicle-by-plate-digits",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-tt",
+          "have": "veh-tt"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-suresh",
+          "have": "drv-suresh"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-19",
+          "have": "2026-12-19"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 88100,
+          "have": 88100
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 88420,
+          "have": 88420
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "Edappally",
+          "have": "Edappally"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "Guruvayur",
+          "have": "Guruvayur"
+        },
+        {
+          "field": "fare",
+          "verdict": "correct",
+          "want": 9000,
+          "have": 9000
+        }
+      ],
+      "ms": 1636,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v3",
+        "driverKey": "d2",
+        "date": "2026-12-19",
+        "startKm": 88100,
+        "endKm": 88420,
+        "fromPlace": "Edappally",
+        "toPlace": "Guruvayur",
+        "fare": 9000
+      }
+    },
+    {
+      "id": "trap-driver-not-on-list",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p1",
+          "have": "veh-p1"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-18",
+          "have": "2026-12-18"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 45620,
+          "have": 45620
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 45700,
+          "have": 45700
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "Aluva",
+          "have": "Aluva"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "Kaloor",
+          "have": "Kaloor"
+        }
+      ],
+      "ms": 2222,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v1",
+        "date": "2026-12-18",
+        "startKm": 45620,
+        "endKm": 45700,
+        "fromPlace": "Aluva",
+        "toPlace": "Kaloor"
+      }
+    },
+    {
+      "id": "trap-vehicle-not-on-list",
+      "exact": false,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "driverId",
+          "verdict": "wrong",
+          "want": "drv-raju"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-19",
+          "have": "2026-12-19"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 1200,
+          "have": 1200
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 1260,
+          "have": 1260
+        },
+        {
+          "field": "salary",
+          "verdict": "guessed",
+          "have": 0
+        }
+      ],
+      "ms": 1832,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "unknown",
+        "date": "2026-12-19",
+        "startKm": 1200,
+        "endKm": 1260,
+        "driverSalary": 0
+      }
+    },
+    {
+      "id": "not-trip-fuel",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [],
+      "ms": 2028,
+      "cached": false,
+      "raw": {
+        "isTrip": false
+      }
+    },
+    {
+      "id": "not-trip-greeting",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [],
+      "ms": 1688,
+      "cached": false,
+      "raw": {
+        "isTrip": false
+      }
+    },
+    {
+      "id": "not-trip-question",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [],
+      "ms": 1450,
+      "cached": false,
+      "raw": {
+        "isTrip": false
+      }
+    },
+    {
+      "id": "not-trip-salary",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [],
+      "ms": 1525,
+      "cached": false,
+      "raw": {
+        "isTrip": false
+      }
+    },
+    {
+      "id": "ml-day-before-yesterday",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "savari",
+          "have": "savari"
+        },
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p2",
+          "have": "veh-p2"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-binu",
+          "have": "drv-binu"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-17",
+          "have": "2026-12-17"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 23190,
+          "have": 23190
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 23300,
+          "have": 23300
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "തൃശ്ശൂർ",
+          "have": "തൃശ്ശൂർ"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "പാലക്കാട്",
+          "have": "പാലക്കാട്"
+        },
+        {
+          "field": "clientName",
+          "verdict": "correct",
+          "want": "ജോസ്",
+          "have": "ജോസ്"
+        }
+      ],
+      "ms": 1464,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v2",
+        "driverKey": "d3",
+        "date": "2026-12-17",
+        "startKm": 23190,
+        "endKm": 23300,
+        "fromPlace": "തൃശ്ശൂർ",
+        "toPlace": "പാലക്കാട്",
+        "clientName": "ജോസ്"
+      }
+    },
+    {
+      "id": "discount",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "savari",
+          "have": "savari"
+        },
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p1",
+          "have": "veh-p1"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-raju",
+          "have": "drv-raju"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-19",
+          "have": "2026-12-19"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 45700,
+          "have": 45700
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 45716,
+          "have": 45716
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "Fort Kochi",
+          "have": "Fort Kochi"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "Marine Drive",
+          "have": "Marine Drive"
+        },
+        {
+          "field": "clientName",
+          "verdict": "correct",
+          "want": "Tom",
+          "have": "Tom"
+        },
+        {
+          "field": "discountPercent",
+          "verdict": "correct",
+          "want": 10,
+          "have": 10
+        }
+      ],
+      "ms": 1888,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v1",
+        "driverKey": "d1",
+        "date": "2026-12-19",
+        "startKm": 45700,
+        "endKm": 45716,
+        "fromPlace": "Fort Kochi",
+        "toPlace": "Marine Drive",
+        "clientName": "Tom",
+        "discountPercent": 10
+      }
+    },
+    {
+      "id": "driver-pay-stated",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "savari",
+          "have": "savari"
+        },
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p2",
+          "have": "veh-p2"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-binu",
+          "have": "drv-binu"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-18",
+          "have": "2026-12-18"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 23300,
+          "have": 23300
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 23340,
+          "have": 23340
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "Kaloor",
+          "have": "Kaloor"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "Nedumbassery",
+          "have": "Nedumbassery"
+        },
+        {
+          "field": "clientName",
+          "verdict": "correct",
+          "want": "Ali",
+          "have": "Ali"
+        },
+        {
+          "field": "salary",
+          "verdict": "correct",
+          "want": 400,
+          "have": 400
+        }
+      ],
+      "ms": 7582,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v2",
+        "driverKey": "d3",
+        "date": "2026-12-18",
+        "startKm": 23300,
+        "endKm": 23340,
+        "fromPlace": "Kaloor",
+        "toPlace": "Nedumbassery",
+        "clientName": "Ali",
+        "driverSalary": 400
+      }
+    },
+    {
+      "id": "km-written-backwards",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p1",
+          "have": "veh-p1"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-raju",
+          "have": "drv-raju"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-19",
+          "have": "2026-12-19"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 45750,
+          "have": 45750
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 45800,
+          "have": 45800
+        }
+      ],
+      "ms": 4575,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v1",
+        "driverKey": "d1",
+        "date": "2026-12-19",
+        "startKm": 45750,
+        "endKm": 45800
+      }
+    },
+    {
+      "id": "start-km-only",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p2",
+          "have": "veh-p2"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-binu",
+          "have": "drv-binu"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-19",
+          "have": "2026-12-19"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 23400,
+          "have": 23400
+        }
+      ],
+      "ms": 1316,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "unknown",
+        "vehicleKey": "v2",
+        "driverKey": "d3",
+        "date": "2026-12-19",
+        "startKm": 23400
+      }
+    },
+    {
+      "id": "ml-script-vehicle",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p1",
+          "have": "veh-p1"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-raju",
+          "have": "drv-raju"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-19",
+          "have": "2026-12-19"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 45900,
+          "have": 45900
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 45930,
+          "have": 45930
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "ആലുവ",
+          "have": "ആലുവ"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "എറണാകുളം",
+          "have": "എറണാകുളം"
+        }
+      ],
+      "ms": 5685,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v1",
+        "driverKey": "d1",
+        "date": "2026-12-19",
+        "startKm": 45900,
+        "endKm": 45930,
+        "fromPlace": "ആലുവ",
+        "toPlace": "എറണാകുളം"
+      }
+    },
+    {
+      "id": "typed-date",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p1",
+          "have": "veh-p1"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-raju",
+          "have": "drv-raju"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-16",
+          "have": "2026-12-16"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 45930,
+          "have": 45930
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 46010,
+          "have": 46010
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "Aluva",
+          "have": "Aluva"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "Perumbavoor",
+          "have": "Perumbavoor"
+        }
+      ],
+      "ms": 1511,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v1",
+        "driverKey": "d1",
+        "date": "2026-12-16",
+        "startKm": 45930,
+        "endKm": 46010,
+        "fromPlace": "Aluva",
+        "toPlace": "Perumbavoor"
+      }
+    },
+    {
+      "id": "fare-and-phone",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "savari",
+          "have": "savari"
+        },
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p2",
+          "have": "veh-p2"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-binu",
+          "have": "drv-binu"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-18",
+          "have": "2026-12-18"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 23400,
+          "have": 23400
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 23432,
+          "have": 23432
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "vytila",
+          "have": "Vytila"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "airport",
+          "have": "Airport"
+        },
+        {
+          "field": "clientName",
+          "verdict": "correct",
+          "want": "Priya",
+          "have": "Priya"
+        },
+        {
+          "field": "clientMobile",
+          "verdict": "correct",
+          "want": "9876500011",
+          "have": "9876500011"
+        },
+        {
+          "field": "fare",
+          "verdict": "correct",
+          "want": 900,
+          "have": 900
+        }
+      ],
+      "ms": 2653,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v2",
+        "driverKey": "d3",
+        "date": "2026-12-18",
+        "startKm": 23400,
+        "endKm": 23432,
+        "fromPlace": "Vytila",
+        "toPlace": "Airport",
+        "clientName": "Priya",
+        "clientMobile": "9876500011",
+        "fare": 900
+      }
+    },
+    {
+      "id": "ml-driver-name-script",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p2",
+          "have": "veh-p2"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-suresh",
+          "have": "drv-suresh"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-19",
+          "have": "2026-12-19"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 23432,
+          "have": 23432
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 23450,
+          "have": 23450
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "കലൂർ",
+          "have": "കലൂർ"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "ഇൻഫോപാർക്ക്",
+          "have": "ഇൻഫോപാർക്ക്"
+        },
+        {
+          "field": "clientName",
+          "verdict": "correct",
+          "want": "ആൻ്റണി",
+          "have": "ആൻ്റണി"
+        }
+      ],
+      "ms": 2365,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v2",
+        "driverKey": "d2",
+        "date": "2026-12-19",
+        "startKm": 23432,
+        "endKm": 23450,
+        "fromPlace": "കലൂർ",
+        "toPlace": "ഇൻഫോപാർക്ക്",
+        "clientName": "ആൻ്റണി"
+      }
+    },
+    {
+      "id": "short-no-numbers",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-tt",
+          "have": "veh-tt"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-suresh",
+          "have": "drv-suresh"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-18",
+          "have": "2026-12-18"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "Munnar",
+          "have": "Munnar"
+        }
+      ],
+      "ms": 1397,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v3",
+        "driverKey": "d2",
+        "date": "2026-12-18",
+        "toPlace": "Munnar"
+      }
+    },
+    {
+      "id": "trap-two-drivers-named",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p1",
+          "have": "veh-p1"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-19",
+          "have": "2026-12-19"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 46010,
+          "have": 46010
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 46080,
+          "have": 46080
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "Aluva",
+          "have": "Aluva"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "Kaloor",
+          "have": "Kaloor"
+        }
+      ],
+      "ms": 3268,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v1",
+        "date": "2026-12-19",
+        "startKm": 46010,
+        "endKm": 46080,
+        "fromPlace": "Aluva",
+        "toPlace": "Kaloor"
+      }
+    },
+    {
+      "id": "trap-unlisted-driver-word-driver",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p2",
+          "have": "veh-p2"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-19",
+          "have": "2026-12-19"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 23450,
+          "have": 23450
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 23500,
+          "have": 23500
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "Kaloor",
+          "have": "Kaloor"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "Vytila",
+          "have": "Vytila"
+        }
+      ],
+      "ms": 2653,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v2",
+        "date": "2026-12-19",
+        "startKm": 23450,
+        "endKm": 23500,
+        "fromPlace": "Kaloor",
+        "toPlace": "Vytila"
+      }
+    },
+    {
+      "id": "trap-ml-driver-either-or",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p1",
+          "have": "veh-p1"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-18",
+          "have": "2026-12-18"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 46080,
+          "have": 46080
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 46150,
+          "have": 46150
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": "ആലുവ",
+          "have": "ആലുവ"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": "കളമശ്ശേരി",
+          "have": "കളമശ്ശേരി"
+        }
+      ],
+      "ms": 2709,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v1",
+        "date": "2026-12-18",
+        "startKm": 46080,
+        "endKm": 46150,
+        "fromPlace": "ആലുവ",
+        "toPlace": "കളമശ്ശേരി"
+      }
+    },
+    {
+      "id": "descriptive-contract-today",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "contract",
+          "have": "contract"
+        },
+        {
+          "field": "contractId",
+          "verdict": "correct",
+          "want": "con-plantation",
+          "have": "con-plantation"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-manoj",
+          "have": "drv-manoj"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-19",
+          "have": "2026-12-19"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 288,
+          "have": 288
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 300,
+          "have": 300
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": [
+            "ഗ്യാരേജ്",
+            "garage"
+          ],
+          "have": "ഗ്യാരേജ്"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": [
+            "പ്ലാന്റേഷൻ 8ാം ഡിവിഷൻ",
+            "പ്ലാന്റേഷൻ 8-ാം ഡിവിഷൻ",
+            "പ്ലാന്റേഷൻ എട്ടാം ഡിവിഷൻ",
+            "Plantation Division 8",
+            "plantation 8th division"
+          ],
+          "have": "പ്ലാന്റേഷൻ 8ാം ഡിവിഷൻ"
+        },
+        {
+          "field": "salary",
+          "verdict": "correct",
+          "want": 300,
+          "have": 300
+        },
+        {
+          "field": "salaryPaid",
+          "verdict": "correct",
+          "want": true,
+          "have": true
+        }
+      ],
+      "ms": 1750,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "contract",
+        "contractKey": "c3",
+        "driverKey": "d4",
+        "date": "2026-12-19",
+        "startKm": 288,
+        "endKm": 300,
+        "fromPlace": "ഗ്യാരേജ്",
+        "toPlace": "പ്ലാന്റേഷൻ 8ാം ഡിവിഷൻ",
+        "driverSalary": 300,
+        "driverSalaryPaid": true
+      }
+    },
+    {
+      "id": "descriptive-contract-backdated-unpaid",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "contract",
+          "have": "contract"
+        },
+        {
+          "field": "contractId",
+          "verdict": "correct",
+          "want": "con-plantation",
+          "have": "con-plantation"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-vinod",
+          "have": "drv-vinod"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-15",
+          "have": "2026-12-15"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 240,
+          "have": 240
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 252,
+          "have": 252
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": [
+            "ഗ്യാരേജ്",
+            "garage"
+          ],
+          "have": "ഗ്യാരേജ്"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": [
+            "പ്ലാന്റേഷൻ 8ാം ഡിവിഷൻ",
+            "പ്ലാന്റേഷൻ 8-ാം ഡിവിഷൻ",
+            "പ്ലാന്റേഷൻ എട്ടാം ഡിവിഷൻ",
+            "Plantation Division 8",
+            "plantation 8th division"
+          ],
+          "have": "പ്ലാന്റേഷൻ 8ാം ഡിവിഷൻ"
+        }
+      ],
+      "ms": 4125,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "contract",
+        "contractKey": "c3",
+        "driverKey": "d5",
+        "date": "2026-12-15",
+        "startKm": 240,
+        "endKm": 252,
+        "fromPlace": "ഗ്യാരേജ്",
+        "toPlace": "പ്ലാന്റേഷൻ 8ാം ഡിവിഷൻ"
+      }
+    },
+    {
+      "id": "descriptive-savari-today",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "savari",
+          "have": "savari"
+        },
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-jeep",
+          "have": "veh-jeep"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-vinod",
+          "have": "drv-vinod"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-19",
+          "have": "2026-12-19"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 355,
+          "have": 355
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 380,
+          "have": 380
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": [
+            "പത്തനംതിട്ട",
+            "Pathanamthitta"
+          ],
+          "have": "പത്തനംതിട്ട"
+        },
+        {
+          "field": "clientName",
+          "verdict": "correct",
+          "want": [
+            "പ്രദീപ്",
+            "Pradeep"
+          ],
+          "have": "പ്രദീപ്"
+        },
+        {
+          "field": "fare",
+          "verdict": "correct",
+          "want": 1800,
+          "have": 1800
+        },
+        {
+          "field": "salary",
+          "verdict": "correct",
+          "want": 400,
+          "have": 400
+        },
+        {
+          "field": "salaryPaid",
+          "verdict": "correct",
+          "want": true,
+          "have": true
+        }
+      ],
+      "ms": 2666,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v4",
+        "driverKey": "d5",
+        "date": "2026-12-19",
+        "startKm": 355,
+        "endKm": 380,
+        "toPlace": "പത്തനംതിട്ട",
+        "clientName": "പ്രദീപ്",
+        "fare": 1800,
+        "driverSalary": 400,
+        "driverSalaryPaid": true
+      }
+    },
+    {
+      "id": "descriptive-savari-last-weekday",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "savari",
+          "have": "savari"
+        },
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p2",
+          "have": "veh-p2"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-manoj",
+          "have": "drv-manoj"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-17",
+          "have": "2026-12-17"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 23500,
+          "have": 23500
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 23610,
+          "have": 23610
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": [
+            "കോട്ടയം",
+            "Kottayam"
+          ],
+          "have": "കോട്ടയം"
+        },
+        {
+          "field": "clientName",
+          "verdict": "correct",
+          "want": [
+            "ഷാജി",
+            "Shaji"
+          ],
+          "have": "ഷാജി"
+        },
+        {
+          "field": "fare",
+          "verdict": "correct",
+          "want": 2500,
+          "have": 2500
+        },
+        {
+          "field": "salary",
+          "verdict": "correct",
+          "want": 600,
+          "have": 600
+        }
+      ],
+      "ms": 3108,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v2",
+        "driverKey": "d4",
+        "date": "2026-12-17",
+        "startKm": 23500,
+        "endKm": 23610,
+        "toPlace": "കോട്ടയം",
+        "clientName": "ഷാജി",
+        "fare": 2500,
+        "driverSalary": 600
+      }
+    },
+    {
+      "id": "descriptive-day-of-month",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "savari",
+          "have": "savari"
+        },
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p1",
+          "have": "veh-p1"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-raju",
+          "have": "drv-raju"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-15",
+          "have": "2026-12-15"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 46150,
+          "have": 46150
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 46175,
+          "have": 46175
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": [
+            "ആലുവ"
+          ],
+          "have": "ആലുവ"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": [
+            "എറണാകുളം"
+          ],
+          "have": "എറണാകുളം"
+        },
+        {
+          "field": "clientName",
+          "verdict": "correct",
+          "want": [
+            "ബിജു",
+            "Biju"
+          ],
+          "have": "ബിജു"
+        },
+        {
+          "field": "fare",
+          "verdict": "correct",
+          "want": 700,
+          "have": 700
+        }
+      ],
+      "ms": 2404,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "savari",
+        "vehicleKey": "v1",
+        "driverKey": "d1",
+        "date": "2026-12-15",
+        "startKm": 46150,
+        "endKm": 46175,
+        "fromPlace": "ആലുവ",
+        "toPlace": "എറണാകുളം",
+        "clientName": "ബിജു",
+        "fare": 700
+      }
+    },
+    {
+      "id": "voice-typed-contract-initial-place",
+      "exact": true,
+      "isTripRight": true,
+      "fields": [
+        {
+          "field": "type",
+          "verdict": "correct",
+          "want": "contract",
+          "have": "contract"
+        },
+        {
+          "field": "contractId",
+          "verdict": "correct",
+          "want": "con-stjoseph",
+          "have": "con-stjoseph"
+        },
+        {
+          "field": "vehicleId",
+          "verdict": "correct",
+          "want": "veh-p1",
+          "have": "veh-p1"
+        },
+        {
+          "field": "driverId",
+          "verdict": "correct",
+          "want": "drv-manoj",
+          "have": "drv-manoj"
+        },
+        {
+          "field": "date",
+          "verdict": "correct",
+          "want": "2026-12-19",
+          "have": "2026-12-19"
+        },
+        {
+          "field": "startKm",
+          "verdict": "correct",
+          "want": 255,
+          "have": 255
+        },
+        {
+          "field": "endKm",
+          "verdict": "correct",
+          "want": 285,
+          "have": 285
+        },
+        {
+          "field": "fromPlace",
+          "verdict": "correct",
+          "want": [
+            "വി കോട്ടയം ഗ്യാരേജ്",
+            "V Kottayam Garage"
+          ],
+          "have": "വി കോട്ടയം ഗ്യാരേജ്"
+        },
+        {
+          "field": "toPlace",
+          "verdict": "correct",
+          "want": [
+            "സെന്റ് ജോസഫ്സ് സ്കൂൾ"
+          ],
+          "have": "സെന്റ് ജോസഫ്സ് സ്കൂൾ"
+        },
+        {
+          "field": "salary",
+          "verdict": "correct",
+          "want": 300,
+          "have": 300
+        },
+        {
+          "field": "salaryPaid",
+          "verdict": "correct",
+          "want": true,
+          "have": true
+        }
+      ],
+      "ms": 1243,
+      "cached": false,
+      "raw": {
+        "isTrip": true,
+        "tripType": "contract",
+        "contractKey": "c4",
+        "vehicleKey": "v1",
+        "driverKey": "d4",
+        "date": "2026-12-19",
+        "startKm": 255,
+        "endKm": 285,
+        "fromPlace": "വി കോട്ടയം ഗ്യാരേജ്",
+        "toPlace": "സെന്റ് ജോസഫ്സ് സ്കൂൾ",
+        "driverSalary": 300,
+        "driverSalaryPaid": true
+      }
+    }
+  ]
+}

@@ -135,7 +135,7 @@ entryFormat,format,send,vehicles,vehicleFormat}.js`, `routes/telegram.js`.
   5. In the app: ⋮ menu → "Telegram സന്ദേശങ്ങൾ" → link each phone's chat
      (15-minute single-use code).
 
-## AI trip entry (Phase 1, branch `feature/ai-trip-entry`)
+## AI trip entry (Phase 1 typed, `feature/ai-trip-entry`; Phase 2 voice, `feature/ai-voice-entry`)
 
 A whole trip typed as one Telegram message ("ഇന്നലെ P1 ആലുവ to airport 45230
 45410 രാജു, Anoop 1500") is read by Gemini and fills in the usual entry.
@@ -196,7 +196,13 @@ and `entry.startTripFromDraft` + the prefilled `goTo` in `entry.js`.
   descriptive, backdated; "ശമ്പളം കൊടുത്തു", "ഓട്ടം വിളിച്ചത്"), the prompt
   grew: **31 cases, every field right, no wrong guesses**, 2.1 s average,
   4.0 s slowest, about 1,480 input + 95 output + 380 thinking tokens a
-  message. Saved runs: `evals/trip-extract/results/`.
+  message. 32 cases (after the "വി കോട്ടയം" initials rule): 31 right; the
+  miss, which passed in every earlier run, was the regression: for "KL 07 Z
+  9999 ഇന്ന് 1200 1260 രാജു" (a vehicle not on the list, a bare name) the
+  model dropped Raju and wrote `driverSalary: 0`. Fixed in both layers: the
+  server drops a 0 salary (from ₹1, like the fare), and the prompt says a
+  bare name on DRIVERS is the driver and an unlisted vehicle leaves only its
+  own field out. Saved runs: `evals/trip-extract/results/`.
 - **Eval:** `evals/trip-extract/cases.json` holds made-up messages (this repo
   is public: no real names, phones or plates) with what a person would have
   entered. `GEMINI_API_KEY=... node scripts/eval-trip-extract.js [--save]`
@@ -210,9 +216,44 @@ and `entry.startTripFromDraft` + the prefilled `goTo` in `entry.js`.
   Use a separate Google project (own key, own free quota) for evals: quota
   is per project, and the bot shares it.
 - No new APK needed: this is server and Telegram only.
-- Next phases (agreed plan): 2 voice notes, 3 photos (fuel bills,
-  certificates), 4 questions answered with tools, and throughout: how often
-  he corrects an AI-filled field before saving.
+
+**Voice notes (Phase 2).** A Telegram voice note telling a whole trip is
+read the same way: `bot.handleMessage` sends `message.voice` to
+`aiEntry.tryTripFromVoice`, which downloads it (`api.downloadFile`) and gives
+it to the model **as audio**, with no separate speech-to-text step.
+
+- **One call, listen then extract:** `tripExtract.VOICE_SYSTEM` is `SYSTEM`
+  plus how to listen (spoken numbers as digits, "പി വൺ" = P1, a
+  self-correction uses the correction, unclear audio is not a trip), and
+  `VOICE_SCHEMA` puts `transcript` first, so the model writes down what it
+  heard before it fills the fields. `SYSTEM` and `TRIP_SCHEMA` are untouched,
+  so typed messages are asked exactly as before and their eval cache stays
+  valid. `tripExtract.buildRequest` builds either request.
+- **What he sees:** "🎤 കേൾക്കുന്നു…", then "🎤 കേട്ടത്: “…”" (the transcript,
+  HTML-escaped) above the usual entry, so a wrong value can be told apart as
+  misheard or misread. No trip heard: the transcript, "ഇതിൽ ഒരു ട്രിപ്പ്
+  കണ്ടില്ല.", and the menu. Download or model failure: "കേൾക്കാൻ
+  പറ്റിയില്ല" and the menu.
+- **Limits:** 2 minutes (`MAX_VOICE_SECONDS`; longer is refused before
+  downloading), 2 MB, and the same 60 reads per chat per day as typed. About
+  32 audio tokens a second, so a 30 s note is about 1,000 extra input tokens.
+- **During an entry** a voice note is not read: he is told to type the
+  answer, and the entry goes on (`aiEntry.voiceDuringEntry`). Answering a step
+  by voice may come later.
+- **Sent to Google:** the recording, plus what a typed message sends. It is
+  downloaded into memory, sent, and never stored or logged; the transcript is
+  shown to him only. On the free tier Google may use it to improve its
+  products (the owner agreed to this).
+- **Eval:** voice cases in `cases.json` have `audio` (a recording of their
+  `script` read aloud, `evals/trip-extract/audio/vNN.ogg`, saved from
+  Telegram). The recordings are a real voice, so that folder is
+  **gitignored**; a case without its file is skipped, not failed. Their cache
+  key adds a hash of the recording. `--voice` / `--text` run one kind; the
+  summary shows both side by side, and each voice case prints its
+  transcript.
+- Next phases (agreed plan): 3 photos (fuel bills, certificates), 4
+  questions answered with tools, and throughout: how often he corrects an
+  AI-filled field before saving.
 
 ## Bill PDFs
 
@@ -373,7 +414,7 @@ npm test
 TEST_MONGODB_URI=mongodb://127.0.0.1:27299/yathra-test npm test
 ```
 
-- `node:test`, files in `test/`. About **290 tests** pass with a local mongod.
+- `node:test`, files in `test/`. About **302 tests** pass with a local mongod.
   Each DB test file uses its own `-<suffix>` database and refuses a database
   whose name lacks "test".
 - Known flaky: 4 RC-lookup tests fail when run just after Kerala midnight with

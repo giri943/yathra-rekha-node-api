@@ -1,4 +1,4 @@
-// A trip typed as one message and read by AI, end to end against a real
+// A trip typed as one message, or spoken as a voice note, and read by AI, end to end against a real
 // MongoDB: Telegram is a fake that remembers every message and its buttons,
 // and the model is a fake that gives a set answer. Checks that what the
 // model found fills in the usual entry, that only what is missing is asked,
@@ -62,6 +62,14 @@ api.deleteMessages = async (chatId, messageIds) => {
 api.answerCallbackQuery = async (id, text) => {
   outbox.push({ kind: 'answer', id, text });
 };
+/** What downloading a voice note gives: its bytes, or an error. */
+let download = Buffer.from('OggS fake voice note');
+let downloads = [];
+api.downloadFile = async (fileId, options) => {
+  downloads.push({ fileId, options });
+  if (download instanceof Error) throw download;
+  return download;
+};
 
 // ------------------------------------------------------------ fake model
 
@@ -75,6 +83,18 @@ gemini.generateJson = async (request) => {
 };
 
 const OWNER = 111;
+
+/** He sends a voice note of [duration] seconds. */
+const speak = async (duration = 12) => {
+  const messageId = nextMessageId++;
+  await bot.handleUpdate({
+    message: {
+      chat: { id: OWNER, type: 'private' }, message_id: messageId, from: { first_name: 'Owner' },
+      voice: { file_id: `voice-${messageId}`, duration, mime_type: 'audio/ogg', file_size: 20000 }
+    }
+  });
+  return messageId;
+};
 
 const say = async (text) => {
   const messageId = nextMessageId++;
@@ -168,6 +188,8 @@ test('Telegram: a trip typed as one message, read by AI', { skip }, async (t) =>
     await TelegramLink.updateOne({ chatId: OWNER }, { $set: { flow: null } });
     outbox = [];
     asked = [];
+    downloads = [];
+    download = Buffer.from('OggS fake voice note');
   };
 
   t.after(async () => {
@@ -344,6 +366,107 @@ test('Telegram: a trip typed as one message, read by AI', { skip }, async (t) =>
     assert.equal(trip.driverSalary, 400);
     assert.equal(trip.isDriverSalaryManual, true);
     assert.equal(trip.driverSalaryPaid, true, 'paid, so the 7 PM salary message leaves it out');
+  });
+
+  // ------------------------------------------------------------ voice notes
+
+  await t.test('a voice note: heard, shown, and on to the summary; saved only on Save', async () => {
+    await reset();
+    answer = { isTrip: true };
+    await say('probe 12345 67890');
+    const lists = shown();
+    await reset();
+    answer = {
+      transcript: 'ഇന്ന് പി വൺ കലൂർ മുതൽ വൈറ്റില വരെ 13100 13120 രാജു ഓടിച്ചു മീര 500 രൂപ',
+      isTrip: true, tripType: 'savari', vehicleKey: lists.vehicles.find((v) => v.text.includes('P1')).key,
+      driverKey: lists.drivers.find((d) => d.text.includes('Raju')).key, date: day(0),
+      startKm: 13100, endKm: 13120, fromPlace: 'കലൂർ', toPlace: 'വൈറ്റില', clientName: 'മീര', fare: 500
+    };
+    const spoken = await speak();
+    assert.deepEqual(downloads.map((d) => d.fileId), [`voice-${spoken}`]);
+    assert.ok(downloads[0].options.maxBytes <= 2 * 1024 * 1024, 'a size cap on the download');
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0].feature, 'trip-voice');
+    assert.deepEqual(asked[0].parts[1], {
+      inlineData: { mimeType: 'audio/ogg', data: Buffer.from('OggS fake voice note').toString('base64') }
+    });
+    assert.match(sent()[0].text, /കേൾക്കുന്നു/);
+    const shownHeard = outbox.find((m) => m.kind === 'edit' && m.messageId === sent()[0].message_id);
+    assert.match(shownHeard.text, /^🎤 കേട്ടത്: “ഇന്ന് പി വൺ കലൂർ .* 500 രൂപ”/, 'what was heard, first');
+    const flow = await flowOf();
+    assert.equal(flow.step, 'summary');
+    assert.ok(flow.tidy.includes(spoken), 'his voice note goes with the steps');
+    assert.equal(await Trip.countDocuments({ clientName: 'മീര' }), 0, 'not saved before Save');
+    await tap('സേവ് ചെയ്യുക');
+    const trip = await Trip.findOne({ clientName: 'മീര' }).lean();
+    assert.equal(trip.tripRate, 500);
+    assert.equal(trip.startKm, 13100);
+    assert.equal(trip.toPlace, 'വൈറ്റില');
+  });
+
+  await t.test('a voice note over 2 minutes: told to shorten it, never downloaded', async () => {
+    await reset();
+    answer = { isTrip: true };
+    await speak(121);
+    assert.equal(downloads.length, 0);
+    assert.equal(asked.length, 0);
+    assert.match(lastSent().text, /2 മിനിറ്റിൽ കൂടരുത്/);
+    assert.equal(await flowOf(), null);
+  });
+
+  await t.test('a voice note while a step waits for an answer: told to type, the entry kept', async () => {
+    await reset();
+    answer = { isTrip: true, tripType: 'savari', date: day(0), clientName: 'Biju', fare: 900 };
+    await say('innu Biju 900 rupees savari');
+    assert.equal((await flowOf()).step, 'vehicle');
+    asked = [];
+    await speak();
+    assert.equal(downloads.length, 0, 'not read');
+    assert.equal(asked.length, 0);
+    assert.match(lastSent().text, /ടൈപ്പ് ചെയ്ത് മറുപടി/);
+    const flow = await flowOf();
+    assert.equal(flow.step, 'vehicle', 'the entry goes on');
+    assert.equal(flow.data.clientName, 'Biju');
+  });
+
+  await t.test('a voice note with no trip in it: what was heard, then the menu', async () => {
+    await reset();
+    // Escaped: what he says is shown back inside Telegram HTML.
+    answer = { transcript: 'നാളെ <രാവിലെ> വരാമോ & പറയണേ', isTrip: false };
+    await speak();
+    const edit = outbox.find((m) => m.kind === 'edit');
+    assert.match(edit.text, /കേട്ടത്: “നാളെ &lt;രാവിലെ&gt; വരാമോ &amp; പറയണേ”/);
+    assert.match(edit.text, /ട്രിപ്പ് കണ്ടില്ല/);
+    assert.ok(hasButton('ട്രിപ്പ് ചേർക്കുക'), 'the menu');
+    assert.equal(await flowOf(), null);
+  });
+
+  await t.test('a voice note that cannot be downloaded or read: told so, and the menu', async () => {
+    await reset();
+    download = new api.TelegramError('getFile', 502, 'Bad Gateway');
+    answer = { isTrip: true };
+    await speak();
+    assert.equal(asked.length, 0, 'nothing to read');
+    assert.ok(outbox.some((m) => m.kind === 'edit' && /കേൾക്കാൻ പറ്റിയില്ല/.test(m.text)));
+    assert.ok(hasButton('ട്രിപ്പ് ചേർക്കുക'));
+
+    await reset();
+    answer = new gemini.AiError('overloaded', 'Gemini 503', 503);
+    await speak();
+    assert.ok(outbox.some((m) => m.kind === 'edit' && /കേൾക്കാൻ പറ്റിയില്ല/.test(m.text)));
+    assert.ok(hasButton('ട്രിപ്പ് ചേർക്കുക'));
+    assert.equal(await flowOf(), null);
+  });
+
+  await t.test('a voice note with AI switched off: as before, never downloaded', async () => {
+    await reset();
+    delete process.env.GEMINI_API_KEY;
+    answer = { isTrip: true };
+    await speak();
+    assert.equal(downloads.length, 0);
+    assert.equal(asked.length, 0);
+    assert.ok(hasButton('ട്രിപ്പ് ചേർക്കുക'));
+    process.env.GEMINI_API_KEY = 'test-key';
   });
 
   await t.test('every message was valid Telegram HTML', () => {
