@@ -258,7 +258,7 @@ it to the model **as audio**, with no separate speech-to-text step.
 ## Bill PDFs
 
 PDFKit 0.13. The shared layout is in **`services/pdf/kit.js`**. The documents
-are `contractBill.js` (contract bill plus trip-sheet page),
+are `contractBill.js` (the contract bill and its trip sheet on one page),
 `contractBillPdf.js`, `savariBill.js` (a single savari trip receipt) and
 `driverStatement.js` (salary only, no fares). Tests are in
 `test/bills.test.js`.
@@ -275,16 +275,32 @@ are `contractBill.js` (contract bill plus trip-sheet page),
 - **Design (owner chose 2026-12-19):** a **navy band** (#172554, with a 3 pt
   #2F4FCD rule) at the top, and a slim band on continuation pages. The bill
   shows the **submitter's name + phone** (from the account, no new field).
-  There is **no bill number**. **From–to appears only on the trip sheet**
-  (landscape A4). Every page is **A4**. The footer carries the **app credit**
+  There is **no bill number**. Every page is **A4**. The footer carries the **app credit**
   ("യാത്ര രേഖ ആപ്പിൽ തയ്യാറാക്കിയത്" / "Made with Yathra Rekha" + the app icon), the
   generation date and **page numbering** ("പേജ് 1 / 2", shown only when
   there is more than one page; pages are buffered until `finish()`).
-- The contract bill has no distance column; distance is only on the trip
-  sheet, which has a Driver column ("—" when none).
-- Density: 12 trips fit one bill page, about 15 per page after that. A 22-trip
-  month is 4 pages (2 bill + 2 sheet). **Open:** whether to tighten rows so a
-  22-trip month fits one page.
+- **Contract bill = one page (owner chose 2026-12-30).** The bill and the
+  trip sheet are one A4 page (portrait, `BILL_MARGINS` 36/40 pt; make the
+  document with them): a 72 pt band, the customer and phone (vehicle on the
+  right when only one), then one table (No., date as dd/mm, vehicle only
+  when several, driver, from, to, start km, end km, distance), the total
+  distance in a light last row under its column, and a navy box on the
+  right: "ആകെ തുക" / "Total", "31 യാത്രകൾ × ₹1,800", the amount.
+  - **Each fact once on the page** (the owner's rule): the month only in
+    the band (no period box; the footer middle only on 2+ pages, via
+    `finish({ midOnMany })`), the rate and trip count only in the total
+    box, the distance only in its row.
+  - Not "അടയ്ക്കേണ്ട തുക" / "Amount due": the owner read it as if their
+    side were to pay. "ആകെ തുക" / "Total".
+  - A തുക / Amount column appears only when the trips' rates differ (then
+    the box says just "31 യാത്രകൾ", nothing to multiply).
+  - No weekday column, no year in the row dates, no "നന്ദി" line.
+  - Text size is the largest that fits: 10.5 pt for a short month, 9 pt for
+    31 trips. A long place takes two lines when there is room, else shrinks
+    (7 pt at least) or is cut with "…". Past about 33 trips (a long custom
+    period) it continues on more pages at 9 pt, headings repeated, the last
+    two rows kept with the totals.
+  - Mockups and the prototype: the owner's `D:\yathra-rekha\design-mockups\bills\one-page\`.
 - File names: `kit.pdfFilename()` gives "<name> - ബിൽ|Bill|ശമ്പള കണക്ക്|Salary
   statement - <month or dd-mm-yyyy>.pdf", sent with an RFC 5987
   `filename*` header. The app shares under an ASCII name, because WhatsApp
@@ -467,8 +483,6 @@ TEST_MONGODB_URI=mongodb://127.0.0.1:27299/yathra-test npm test
 
 The full list is in the app repo's `docs/DECISIONS.md`. Backend-side:
 
-- Bill density: keep ~15 trips per page or tighten so a 22-trip month fits one
-  page (owner hasn't answered).
 - Onboarding (ON HOLD): `/auth/register` returns no token, so registering
   doesn't sign the user in.
 - Confirm that master (PR #16, bill redesign) is deployed and Render is

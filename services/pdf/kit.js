@@ -313,11 +313,14 @@ function pdfKit(doc, { lang = 'en', kmLabel = 'km', owner = null } = {}) {
   let current = { title: '', sub: null, mid: null };
   const pageIndex = () => doc.bufferedPageRange().count - 1;
 
-  /** The navy band across the top: who it is from, and what it is. */
-  const band = (title, sub, mid) => {
+  /**
+   * The navy band across the top: who it is from, and what it is. [height]
+   * makes it shorter, for a page that needs the room (the one-page bill).
+   */
+  const band = (title, sub, mid, { height } = {}) => {
     current = { title, sub, mid };
     pageMid[pageIndex()] = mid;
-    const h = landscape() ? 78 : 100;
+    const h = height || (landscape() ? 78 : 100);
     doc.rect(0, 0, doc.page.width, h).fill(NAVY);
     doc.rect(0, h, doc.page.width, 3).fill(ACCENT);
     const middle = h / 2;
@@ -338,7 +341,7 @@ function pdfKit(doc, { lang = 'en', kmLabel = 'km', owner = null } = {}) {
       para(owner.name, x, top, { size: 18, color: '#FFFFFF', width: w, lines: 1 });
       if (owner.phone) write(`${W.phone} ${owner.phone}`, x, top + lineHeight(18) + 2, { size: 10, color: ON_NAVY, width: w, fit: true });
     }
-    return h + 3 + (landscape() ? 16 : 22);
+    return h + 3 + (height ? 14 : landscape() ? 16 : 22);
   };
 
   /** A slim band on a page that continues the one before. */
@@ -622,8 +625,10 @@ function pdfKit(doc, { lang = 'en', kmLabel = 'km', owner = null } = {}) {
   /**
    * The footer on every page, pinned to the bottom inside the margin: when
    * it was made, what it is about, the app it was made with and the page.
+   * [midOnMany]: what it is about only when there is more than one page
+   * (on one page the band already says it).
    */
-  const finish = () => {
+  const finish = ({ midOnMany = false } = {}) => {
     const { start, count } = doc.bufferedPageRange();
     const icon = fs.existsSync(APP_ICON) ? APP_ICON : null;
     for (let i = 0; i < count; i += 1) {
@@ -660,14 +665,14 @@ function pdfKit(doc, { lang = 'en', kmLabel = 'km', owner = null } = {}) {
       // The middle only when it has room between the two ends.
       const mid = pageMid[i];
       const room = (r - rightW - 16) - (l + genW + 16);
-      if (mid && room > 60) {
+      if (mid && room > 60 && !(midOnMany && count === 1)) {
         write(mid, l + genW + 16, textTop, { size, color: FAINT, width: room, align: 'center', fit: true });
       }
     }
   };
 
   return {
-    font, money, number, km, weekday, left,
+    font, money, number, km, weekday, left, lineHeight, paraHeight,
     get right() { return right; },
     get width() { return width; },
     get bottom() { return bottom; },
@@ -694,5 +699,5 @@ async function pdfBuffer(PDFDocument, draw) {
 module.exports = {
   pdfKit, pdfBuffer, formatDate, asciiName, contentDisposition,
   monthName, fileDate, periodName, periodText, pdfFilename, figureRuns, initialOf,
-  INK, MUTED, RULE, SHADE, ACCENT, NAVY, FONT_PATH, FIGURE_FONTS, APP_ICON, MISSING_GLYPHS
+  INK, MUTED, RULE, SHADE, ACCENT, NAVY, ON_NAVY, FONT_PATH, FIGURE_FONTS, APP_ICON, MISSING_GLYPHS
 };

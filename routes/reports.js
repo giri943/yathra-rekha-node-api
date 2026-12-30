@@ -3,7 +3,7 @@ const { serverError } = require('../utils/requestGuards');
 const router = express.Router();
 const PDFDocument = require('pdfkit');
 const mongoose = require('mongoose');
-const { buildContractBill } = require('../services/contractBill');
+const { buildContractBill, BILL_MARGINS } = require('../services/contractBill');
 const { savariBillPdf } = require('../services/savariBill');
 const { contentDisposition, pdfFilename, periodName, fileDate } = require('../services/pdf/kit');
 const { buildDashboard } = require('../services/businessSummary');
@@ -86,7 +86,7 @@ router.get('/contract-billing/:contractId', authenticateToken, async (req, res) 
     const lang = req.query.lang === 'ml' ? 'ml' : 'en';
     const owner = await User.findById(req.user.id).select('name phone').lean();
 
-    const doc = new PDFDocument({ margin: 50, size: 'A4' });
+    const doc = new PDFDocument({ margins: BILL_MARGINS, size: 'A4' });
 
     res.setHeader('Content-Type', 'application/pdf');
 

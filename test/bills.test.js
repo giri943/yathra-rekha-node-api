@@ -1,4 +1,4 @@
-// Contract bill + trip sheet, savari bill, driver statement, and every trip
+// Contract bill (with its trip sheet, on one page), savari bill, driver statement, and every trip
 // needing its meter readings.
 //
 // The layout tests always run: they record what each PDF writes. The HTTP
@@ -9,7 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
 const PDFDocument = require('pdfkit');
-const { buildContractBill } = require('../services/contractBill');
+const { buildContractBill, BILL_MARGINS } = require('../services/contractBill');
 const { buildSavariBill, fareLines } = require('../services/savariBill');
 const { buildDriverStatement, statementTotals } = require('../services/driverStatement');
 const {
@@ -23,8 +23,9 @@ const {
  * whole line too. [images] counts the pictures on each page; [figureTexts]
  * is everything written in the figure font.
  */
-function record(draw) {
-  const doc = new PDFDocument({ margin: 50, size: 'A4' });
+function record(draw, { margins } = {}) {
+  const doc = new PDFDocument(margins ? { margins, size: 'A4' } : { margin: 50, size: 'A4' });
+  const left = doc.page.margins.left;
   const pages = [[]];
   const images = [0];
   const landscape = [false];
@@ -56,7 +57,7 @@ function record(draw) {
     landscape.push(doc.page.width > doc.page.height);
     // Still A4 (595 × 842 pt) either way round, with the same margins.
     assert.deepEqual([doc.page.width, doc.page.height].map(Math.round).sort(), [595, 842]);
-    assert.equal(doc.page.margins.left, 50);
+    assert.equal(doc.page.margins.left, left);
     return added;
   };
   const result = draw(doc);
@@ -83,71 +84,109 @@ const contractTrips = [
   { tripDate: new Date(2026, 10, 5), distance: null, tripRate: 1000 }
 ];
 
-test('contract bill: the bill, then the trip sheet on its own page', () => {
-  const { pages, landscape, result } = record((doc) => buildContractBill(doc, {
-    contract, trips: contractTrips, owner, lang: 'en',
+const bill = (trips, options = {}) => record((doc) => buildContractBill(doc, {
+  contract, trips, owner, lang: 'en', ...options
+}), { margins: BILL_MARGINS });
+const count = (texts, value) => texts.filter((t) => t === value).length;
+
+test('contract bill: the bill and its trip sheet on one page', () => {
+  const { pages, landscape, result } = bill(contractTrips, {
     startDate: new Date(2026, 10, 1), endDate: new Date(2026, 10, 30)
-  }));
+  });
   assert.deepEqual(result, { totalAmount: 3000, totalDistance: 46, tripCount: 3 });
-  assert.equal(pages.length, 2);
-  assert.deepEqual(landscape, [false, true], 'the bill upright, the wider trip sheet sideways');
+  assert.equal(pages.length, 1);
+  assert.deepEqual(landscape, [false], 'one upright A4 page');
+  const [page] = pages;
 
-  const [bill, sheet] = pages;
-  assert.ok(bill.includes('Bill'));
-  assert.ok(bill.includes('₹3,000'));
-  assert.ok(bill.includes('Amount due') && bill.includes('Total amount due'), 'the amount at the top and in the card');
-  assert.ok(bill.includes('3 × ₹1,000'), 'every trip at the contract rate');
-  assert.ok(bill.includes('Thu') && bill.includes('Day'), 'the weekday of each trip');
-  assert.ok(!bill.includes('Trip sheet'));
-  assert.ok(!bill.includes('Distance') && !bill.includes('Total distance'), 'distance lives on the trip sheet only');
-  assert.ok(!bill.some((t) => / km$/.test(t)), 'no km figures on the bill');
-
-  assert.ok(sheet.includes('Trip sheet'));
-  assert.ok(sheet.includes('ABC School'));
-  assert.ok(sheet.includes('01/11/2026 – 30/11/2026'), 'the month it is for');
-  for (const heading of ['Driver', 'From', 'To', 'Start km', 'End km', 'Distance (km)']) assert.ok(sheet.includes(heading));
-  assert.ok(sheet.includes('Raju'), 'the driver of each trip');
-  for (const place of ['ആലുവ', 'കളമശ്ശേരി', 'Aluva', 'Edappally']) {
-    assert.ok(sheet.includes(place), `from/to "${place}" as typed, in either language`);
+  assert.ok(page.includes('Bill') && page.includes('ABC School') && page.includes('Phone 9400000000'));
+  assert.ok(page.includes('Vehicle') && page.includes('KL-07-AB-1234'), 'one vehicle, at the top');
+  for (const heading of ['No.', 'Date', 'Driver', 'From', 'To', 'Start km', 'End km', 'Distance (km)']) {
+    assert.ok(page.includes(heading), heading);
   }
-  assert.ok(!bill.includes('From') && !bill.includes('ആലുവ'), 'places on the trip sheet only');
-  assert.ok(sheet.includes('12,000') && sheet.includes('12,026') && sheet.includes('12,046'));
-  assert.ok(sheet.filter((t) => t === '—').length >= 4, 'no driver and no readings show a dash');
-  assert.ok(sheet.includes('46 km'), 'total distance');
-  assert.ok(sheet.includes('3 trips') && sheet.includes('46'), 'the shaded total row');
-  assert.ok(!sheet.some((t) => t.includes('₹')), 'no money on the trip sheet');
+  assert.ok(page.includes('03/11'), 'the date without its year: the band says the month');
+  assert.ok(page.includes('Raju'), 'the driver of each trip');
+  for (const place of ['ആലുവ', 'കളമശ്ശേരി', 'Aluva', 'Edappally']) {
+    assert.ok(page.includes(place), `from/to "${place}" as typed, in either language`);
+  }
+  assert.ok(page.includes('12,000') && page.includes('12,026') && page.includes('12,046'));
+  assert.ok(count(page, '—') >= 4, 'no driver and no readings show a dash');
+
+  // The total distance under its column; the money in the navy box.
+  assert.ok(page.includes('Total distance') && page.includes('46'));
+  assert.ok(page.includes('Total') && page.includes('₹3,000'));
+  assert.ok(page.includes('3 trips × ₹1,000'), 'how the total was reached');
+  assert.ok(!page.includes('Amount'), 'no amount column when every trip is at the contract rate');
+  assert.ok(!page.some((t) => /due/i.test(t)), 'not "amount due": it read as if the owner were to pay');
+
+  // Each fact once on the page.
+  assert.equal(count(page, '₹3,000'), 1, 'the total once');
+  assert.equal(count(page, '46'), 1, 'the distance once');
+  assert.equal(count(page, 'November 2026'), 1, 'the month once, in the band (not in the footer too)');
+  assert.ok(!page.includes('01/11/2026 – 30/11/2026'), 'no period box repeating the month');
+  assert.ok(!page.includes('Trip sheet') && !page.includes('Thu'), 'no separate sheet, no weekday column');
 });
 
-test('contract bill: Malayalam trip sheet; no sheet when there were no trips', () => {
-  const ml = record((doc) => buildContractBill(doc, { contract, trips: contractTrips, owner, lang: 'ml' }));
-  assert.ok(ml.pages[1].includes('ട്രിപ്പ് ഷീറ്റ്'));
-  assert.ok(ml.pages[1].includes('തുടങ്ങിയ കി.മീ'));
-  assert.ok(ml.pages[1].includes('ഡ്രൈവർ'));
-  assert.ok(ml.pages[1].includes('എവിടെ നിന്ന്') && ml.pages[1].includes('എവിടേക്ക്'));
-  assert.ok(ml.pages[1].includes('Aluva'), 'an English place name on a Malayalam sheet');
+test('contract bill: Malayalam; and no trips', () => {
+  const ml = bill(contractTrips, { lang: 'ml' });
+  assert.equal(ml.pages.length, 1);
+  for (const word of ['ബിൽ', 'വാഹനം', 'തുടങ്ങിയ കി.മീ', 'ഡ്രൈവർ', 'എവിടെ നിന്ന്', 'എവിടേക്ക്', 'ആകെ ദൂരം', 'ആകെ തുക']) {
+    assert.ok(ml.all.includes(word), word);
+  }
+  assert.ok(ml.all.includes('3 യാത്രകൾ × ₹1,000'));
+  assert.ok(ml.all.includes('Aluva'), 'an English place name on a Malayalam bill');
+  assert.ok(!ml.all.some((t) => t.includes('അടയ്ക്കേണ്ട')));
+  assert.ok(bill([contractTrips[0]], { lang: 'ml' }).all.includes('1 യാത്ര × ₹1,000'));
 
-  const empty = record((doc) => buildContractBill(doc, { contract, trips: [], owner, lang: 'en' }));
+  const empty = bill([]);
   assert.equal(empty.pages.length, 1);
   assert.ok(empty.all.includes('No trips in this period'));
+  assert.ok(empty.all.includes('0 trips') && empty.all.includes('₹0'));
+  assert.ok(!empty.all.includes('Total distance'));
 });
 
-test('contract bill: a long month continues the table on the next page', () => {
+test('contract bill: trips at another rate get an amount column', () => {
+  const trips = contractTrips.map((t, i) => (i === 1 ? { ...t, tripRate: 1200 } : t));
+  const { all, result } = bill(trips);
+  assert.equal(result.totalAmount, 3200);
+  assert.ok(all.includes('Amount') && all.includes('₹1,200') && count(all, '₹1,000') === 2);
+  assert.ok(all.includes('3 trips') && !all.some((t) => t.includes('×')), 'no one rate to multiply');
+  assert.equal(count(all, '₹3,200'), 1);
+});
+
+// A full month: 31 trips with long place names, the most a month can have.
+const fullMonth = Array.from({ length: 31 }, (_, i) => ({
+  tripDate: new Date(2026, 11, 1 + i), startKm: 48000 + i * 45, endKm: 48040 + i * 45, distance: 40, tripRate: 1800,
+  driverName: i % 4 === 3 ? 'അനിൽ ജോസഫ്' : 'സുരേഷ് കുമാർ',
+  fromPlace: i % 2 ? 'സെന്റ് മേരീസ് സ്കൂൾ, കാക്കനാട്' : 'ആലുവ',
+  toPlace: i === 3 ? 'സെന്റ് മേരീസ് ഹയർ സെക്കൻഡറി സ്കൂൾ, കാക്കനാട് ഈസ്റ്റ് ഗേറ്റ്' : 'ഇടപ്പള്ളി മെട്രോ സ്റ്റേഷൻ',
+  vehicleId: { vehicleNumber: 'KL-07-AB-1234' }
+}));
+
+test('contract bill: a 31-trip month fits one page, in both languages', () => {
+  const dec = { startDate: new Date(2026, 11, 1), endDate: new Date(2026, 11, 31) };
+  for (const lang of ['ml', 'en']) {
+    const { pages, all } = bill(fullMonth, { lang, ...dec });
+    assert.equal(pages.length, 1, `${lang}: 31 trips on one page`);
+    assert.ok(all.includes('31') && all.includes('31/12'), `${lang}: the last trip is there`);
+    assert.ok(all.includes('₹55,800') && all.includes('1,240'));
+    assert.ok(!all.some((t) => /^(Page|പേജ്) /.test(t)), `${lang}: one page, no page number`);
+  }
+});
+
+test('contract bill: more than a page continues, headings and totals with it', () => {
   const many = Array.from({ length: 45 }, (_, i) => ({
-    tripDate: new Date(2026, 10, 1 + (i % 30)), startKm: 1000 + i * 30, endKm: 1020 + i * 30, distance: 20, tripRate: 500
+    tripDate: new Date(2026, 10, 1 + (i % 30)), startKm: 1000 + i * 30, endKm: 1020 + i * 30, distance: 20, tripRate: 1000
   }));
-  const { pages, landscape, result } = record((doc) => buildContractBill(doc, { contract, trips: many, owner, lang: 'en' }));
+  const { pages, landscape, result } = bill(many);
   assert.equal(result.tripCount, 45);
-  assert.ok(pages.length >= 4, 'bill and sheet each run over a page');
-  const sheetStart = pages.findIndex((p) => p.includes('Trip sheet'));
-  assert.ok(sheetStart > 0);
-  assert.ok(pages[sheetStart + 1].includes('Start km'), 'the header repeats on the next page');
-  assert.ok(pages[sheetStart + 1].includes('Trip sheet'), 'with a slim band saying what it is');
-  assert.ok(pages[1].includes('Date') && pages[1].includes('Bill'), 'a bill page that continues has its headings and band');
-  const last = pages[sheetStart - 1];
-  assert.ok(last.includes('Total amount due') && last.includes('44') && last.includes('45'),
+  assert.equal(pages.length, 2);
+  assert.deepEqual(landscape, [false, false]);
+  assert.ok(pages[1].includes('Start km'), 'the headings again on the next page');
+  assert.ok(pages[1].includes('Bill'), 'with a slim band saying what it is');
+  assert.ok(pages[1].includes('44') && pages[1].includes('45') && pages[1].includes('Total'),
     'the last two trips go over with the totals, never the totals alone');
-  assert.ok(landscape.slice(0, sheetStart).every((l) => !l), 'every bill page upright');
-  assert.ok(landscape.slice(sheetStart).every(Boolean), 'every trip sheet page sideways');
+  assert.ok(pages[0].includes('Page 1 / 2') && pages[1].includes('Page 2 / 2'));
+  assert.ok(pages.every((p) => p.includes('ABC School')), 'two pages: the footer says whose it is');
 });
 
 // ---------------------------------------------------------- file names
@@ -285,7 +324,7 @@ const owner12 = { name: 'സോമൻ പി', phone: '9447012345' };
 const everyBill = (lang) => [
   record((doc) => buildContractBill(doc, {
     contract, trips: month, owner: owner12, lang, startDate: new Date(2026, 10, 1), endDate: new Date(2026, 10, 30)
-  })),
+  }), { margins: BILL_MARGINS }),
   record((doc) => buildSavariBill(doc, {
     trip: { ...savari, fromPlace: 'Aluva', toPlace: 'Nedumbassery', fareBeforeDiscount: 440, discountPercent: 10, tripRate: 396 },
     owner: owner12, lang
@@ -295,11 +334,11 @@ const everyBill = (lang) => [
   })),
 ];
 
-test('a twelve-trip month: one page for the bill, one for the sheet, one for the salary', () => {
+test('a twelve-trip month: one page for the bill and its trips, one for the salary', () => {
   for (const lang of ['ml', 'en']) {
     const [bill, receipt, statement] = everyBill(lang);
-    assert.equal(bill.pages.length, 2, `${lang}: the bill on one page, its trip sheet on one more`);
-    assert.deepEqual(bill.landscape, [false, true]);
+    assert.equal(bill.pages.length, 1, `${lang}: the bill and its trip sheet on one page`);
+    assert.deepEqual(bill.landscape, [false]);
     assert.equal(receipt.pages.length, 1, `${lang}: the savari bill, footer and all, on one page`);
     assert.equal(statement.pages.length, 1, `${lang}: the salary statement, totals included, on one page`);
   }
@@ -307,8 +346,7 @@ test('a twelve-trip month: one page for the bill, one for the sheet, one for the
 
 test('footer: page x / y, the date made, and the app on every page', () => {
   const [bill, receipt, statement] = everyBill('en');
-  assert.ok(bill.pages[0].includes('Page 1 / 2') && bill.pages[1].includes('Page 2 / 2'));
-  assert.ok(!receipt.all.some((t) => /^Page /.test(t)), 'one page: no page number');
+  for (const one of [bill, receipt]) assert.ok(!one.all.some((t) => /^Page /.test(t)), 'one page: no page number');
   for (const doc of [bill, receipt, statement]) {
     doc.pages.forEach((page, i) => {
       assert.ok(page.includes('Made with Yathra Rekha'), `page ${i + 1} names the app`);
@@ -317,8 +355,11 @@ test('footer: page x / y, the date made, and the app on every page', () => {
     });
   }
   const [mlBill] = everyBill('ml');
-  assert.ok(mlBill.pages.every((p) => p.includes('യാത്ര രേഖ ആപ്പിൽ തയ്യാറാക്കിയത്') && p.some((t) => /^പേജ് \d+ \/ 2$/.test(t))));
-  assert.ok(mlBill.pages[0].includes('പേജ് 1 / 2'));
+  assert.ok(mlBill.pages[0].includes('യാത്ര രേഖ ആപ്പിൽ തയ്യാറാക്കിയത്'));
+  const mlLong = record((doc) => buildDriverStatement(doc, {
+    driver: { name: 'Girish' }, trips: [...statementMonth, ...statementMonth, ...statementMonth], owner, year: 2026, month: 11, lang: 'ml'
+  }));
+  assert.ok(mlLong.pages.every((p) => p.includes('യാത്ര രേഖ ആപ്പിൽ തയ്യാറാക്കിയത്') && p.some((t) => /^പേജ് \d+ \/ 2$/.test(t))));
 
   const long = record((doc) => buildDriverStatement(doc, {
     driver: { name: 'Girish' }, trips: [...statementMonth, ...statementMonth, ...statementMonth], owner, year: 2026, month: 11, lang: 'en'
@@ -338,17 +379,16 @@ test('band: who it is from, with the first letter as a badge', () => {
 });
 
 test('one vehicle is said once; several get a column', () => {
-  const [bill] = everyBill('en');
+  const [one] = everyBill('en');
   const once = (page) => page.filter((t) => t === 'KL-07-AB-1234').length;
-  assert.equal(once(bill.pages[0]), 1, 'in the strip only, not on every row');
-  assert.ok(!bill.pages[1].includes('Vehicle') || once(bill.pages[1]) === 1);
-  assert.equal(once(bill.pages[1]), 1);
+  assert.equal(once(one.pages[0]), 1, 'at the top only, not on every row');
 
   const mixed = month.map((t, i) => (i === 4 ? { ...t, vehicleId: { vehicleNumber: 'KL-07-CD-5678' } } : t));
-  const two = record((doc) => buildContractBill(doc, { contract, trips: mixed, owner, lang: 'en' }));
+  const two = bill(mixed);
+  assert.equal(two.pages.length, 1);
   assert.equal(once(two.pages[0]), 11, 'a column, a row each');
-  assert.ok(two.pages[0].includes('KL-07-CD-5678') && two.pages[0].includes('Vehicle'));
-  assert.ok(two.pages[1].includes('KL-07-CD-5678'), 'on the trip sheet too');
+  assert.equal(count(two.pages[0], 'KL-07-CD-5678'), 1);
+  assert.equal(count(two.pages[0], 'Vehicle'), 1, 'the column heading, not at the top too');
 
   const [, , statement] = everyBill('en');
   assert.equal(once(statement.all), 1, 'the statement says it once, beside the driver');

@@ -2,7 +2,7 @@ const PDFDocument = require('pdfkit');
 const Contract = require('../models/Contract');
 const Trip = require('../models/Trip');
 const User = require('../models/User');
-const { buildContractBill } = require('./contractBill');
+const { buildContractBill, BILL_MARGINS } = require('./contractBill');
 
 /**
  * One contract's bill for [start]–[end] as a PDF in memory, the same bill
@@ -23,7 +23,7 @@ async function contractBillPdf({ userId, contractId, start, end, lang = 'ml' }) 
     User.findById(userId).select('name phone').lean()
   ]);
 
-  const doc = new PDFDocument({ margin: 50, size: 'A4' });
+  const doc = new PDFDocument({ margins: BILL_MARGINS, size: 'A4' });
   const chunks = [];
   const done = new Promise((resolve, reject) => {
     doc.on('data', (chunk) => chunks.push(chunk));
