@@ -36,6 +36,13 @@ const userSchema = new mongoose.Schema({
   avatar: {
     type: String
   },
+  /// Printed on bills under the name (the business address in the bill's navy band). Cleaned and limited to
+  /// 200 characters by utils/address.js.
+  address: {
+    type: String,
+    trim: true,
+    maxlength: 200
+  },
 
   /// Tokens issued before this are refused, so changing or resetting the
   /// password signs out every other device. Sign-ins last a year, so without

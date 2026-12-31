@@ -27,6 +27,13 @@ const contractSchema = new mongoose.Schema({
     type: String,
     trim: true
   },
+  /// Printed on bills under the name (the customer's address on the contract bill). Cleaned and limited to
+  /// 200 characters by utils/address.js.
+  address: {
+    type: String,
+    trim: true,
+    maxlength: 200
+  },
   userId: {
     type: String,
     required: true

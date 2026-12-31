@@ -14,6 +14,7 @@ const Vehicle = require('../models/Vehicle');
 const telegram = require('../services/telegram/bot');
 const authenticateToken = require('../middleware/auth');
 const attemptLimiter = require('../middleware/attemptLimiter');
+const { cleanAddress } = require('../utils/address');
 const router = express.Router();
 
 /// Failed sign-ins per account and per address. A 6-character password with
@@ -285,10 +286,71 @@ router.get('/me', authenticateToken, async (req, res) => {
       name: user.name,
       email: user.email,
       phone: user.phone,
-      avatar: user.avatar
+      avatar: user.avatar,
+      address: user.address || null
     });
   } catch (error) {
     // A database hiccup is not a bad token: don't sign the person out.
+    serverError(res, error, req);
+  }
+});
+
+const NAME_MAX = 80;
+// Digits, spaces, "+" and "-": "98470 12345", "+91 98470-12345".
+const PHONE_SHAPE = /^\+?[0-9][0-9 -]{4,18}[0-9]$/;
+
+// The owner's own details, as the bills show them (the app's
+// "എന്റെ വിവരങ്ങൾ"): name, phone and business address. Each is changed
+// only when sent. The phone is also a sign-in name, so a new one must not
+// belong to another account.
+router.put('/me', authenticateToken, async (req, res) => {
+  try {
+    const { name, phone } = req.body;
+    const address = cleanAddress(req.body.address);
+    if (address.error) return res.status(400).json({ message: address.error });
+
+    const user = await User.findById(req.user.id);
+    if (!user) return res.status(404).json({ message: 'ഉപയോക്താവിനെ കണ്ടെത്തിയില്ല' });
+
+    if (name !== undefined) {
+      const cleanName = isText(name) ? name.trim().replace(/\s+/g, ' ') : '';
+      if (!cleanName) return res.status(400).json({ message: 'പേര് നൽകുക' });
+      if (cleanName.length > NAME_MAX) return res.status(400).json({ message: `പേര് ${NAME_MAX} അക്ഷരത്തിൽ കൂടരുത്` });
+      user.name = cleanName;
+    }
+
+    if (phone !== undefined) {
+      const cleanPhone = isText(phone) ? phone.trim().replace(/\s+/g, ' ') : '';
+      if (!cleanPhone) {
+        // A password account signs in with its phone, so it keeps one.
+        if (!user.googleId) return res.status(400).json({ message: 'ഫോൺ നമ്പർ നൽകുക' });
+        user.phone = undefined;
+      } else {
+        if (!PHONE_SHAPE.test(cleanPhone)) return res.status(400).json({ message: 'ഫോൺ നമ്പർ ശരിയായി നൽകുക' });
+        if (cleanPhone !== user.phone && await User.exists({ phone: cleanPhone, _id: { $ne: user._id } })) {
+          return res.status(400).json({ message: 'ഈ ഫോൺ നമ്പർ മറ്റൊരു അക്കൗണ്ടിലുണ്ട്' });
+        }
+        user.phone = cleanPhone;
+      }
+    }
+
+    if (address.value !== undefined) user.address = address.value || undefined;
+
+    await user.save();
+    res.json({
+      message: 'വിവരങ്ങൾ സേവ് ചെയ്തു',
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone || null,
+        address: user.address || null
+      }
+    });
+  } catch (error) {
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({ message: 'വിവരങ്ങൾ ശരിയായി നൽകുക' });
+    }
     serverError(res, error, req);
   }
 });

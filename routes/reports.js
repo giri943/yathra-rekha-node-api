@@ -84,7 +84,7 @@ router.get('/contract-billing/:contractId', authenticateToken, async (req, res) 
     // The customer's language, chosen in the app when the bill is made.
     // Older app builds send nothing and keep getting the English bill.
     const lang = req.query.lang === 'ml' ? 'ml' : 'en';
-    const owner = await User.findById(req.user.id).select('name phone').lean();
+    const owner = await User.findById(req.user.id).select('name phone address').lean();
 
     const doc = new PDFDocument({ margins: BILL_MARGINS, size: 'A4' });
 

@@ -20,7 +20,7 @@ async function contractBillPdf({ userId, contractId, start, end, lang = 'ml' }) 
       tripType: 'contract',
       tripDate: { $gte: start, $lte: end }
     }).populate('vehicleId').sort({ tripDate: 1 }),
-    User.findById(userId).select('name phone').lean()
+    User.findById(userId).select('name phone address').lean()
   ]);
 
   const doc = new PDFDocument({ margins: BILL_MARGINS, size: 'A4' });

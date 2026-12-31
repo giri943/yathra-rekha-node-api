@@ -5,6 +5,7 @@ const Contract = require('../models/Contract');
 const Vehicle = require('../models/Vehicle');
 const auth = require('../middleware/auth');
 const { businessNow } = require('../utils/clock');
+const { cleanAddress } = require('../utils/address');
 
 // Get contracts page data (contracts + vehicles) in single call
 router.get('/', auth, async (req, res) => {
@@ -69,6 +70,8 @@ router.get('/', auth, async (req, res) => {
 router.post('/', auth, async (req, res) => {
   try {
     const { contractName, rate, vehicleId, averageDistance, contractEndDate, contactPhone } = req.body;
+    const address = cleanAddress(req.body.address);
+    if (address.error) return res.status(400).json({ message: address.error });
 
     // The vehicle must be this account's: a contract is shown with its
     // vehicle populated, which would reveal another owner's vehicle.
@@ -82,6 +85,7 @@ router.post('/', auth, async (req, res) => {
       averageDistance,
       contractEndDate,
       contactPhone,
+      address: address.value || undefined,
       userId: req.user.id
     });
 
@@ -97,13 +101,20 @@ router.post('/', auth, async (req, res) => {
 router.put('/:id', auth, async (req, res) => {
   try {
     const { contractName, rate, vehicleId, averageDistance, contractEndDate, contactPhone } = req.body;
+    // Older app builds send no address: theirs is left as it was.
+    const address = cleanAddress(req.body.address);
+    if (address.error) return res.status(400).json({ message: address.error });
 
     const foreign = await foreignReference(req.user.id, [[Vehicle, vehicleId]]);
     if (foreign) return res.status(400).json({ message: foreign });
 
+    const update = { contractName, rate, vehicleId, averageDistance, contractEndDate, contactPhone };
+    if (address.value === null) update.$unset = { address: 1 };
+    else if (address.value !== undefined) update.address = address.value;
+
     const contract = await Contract.findOneAndUpdate(
       { _id: req.params.id, userId: req.user.id },
-      { contractName, rate, vehicleId, averageDistance, contractEndDate, contactPhone },
+      update,
       { returnDocument: 'after' }
     ).populate('vehicleId');
 
