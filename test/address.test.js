@@ -171,6 +171,6 @@ test('HTTP: the owner\'s details and the contract address', { skip }, async (t) 
     }
     assert.ok(written.includes('Ponkunnam P.O., Kottayam 686506'), 'from: the owner');
     assert.ok(written.includes('Kakkanad, Ernakulam 682030'), 'to: the customer');
-    assert.ok(written.includes('Approved rate') && written.includes('Signature'));
+    assert.ok(written.includes('Approved rate') && !written.includes('Signature'));
   });
 });

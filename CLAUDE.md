@@ -286,9 +286,10 @@ are `contractBill.js` (the contract bill and its trip sheet on one page),
   "അംഗീകരിച്ച നിരക്ക്" / "Approved rate" on the right, then one table (No.,
   date as dd/mm, vehicle only when several, driver, from, to, start km, end
   km, distance), the total distance in a light last row under its column,
-  then a signature space on the left ("ഒപ്പ്", a line, the owner's name)
-  and a navy box on the right: "ആകെ തുക" / "Total", "31 യാത്രകൾ", the
-  amount.
+  then a navy box on the right (the space to its left is left blank: the
+  owner writes there by hand; a printed signature line and name were
+  taken out on 2026-12-31): "ആകെ തുക" / "Total", "31 യാത്രകൾ × ₹1,800",
+  the amount.
   - **Addresses (owner chose 2026-12-31):** from = the owner's business
     address (`User.address`, set in the app's "എന്റെ വിവരങ്ങൾ", `PUT
     /auth/me`), printed in the band under the phone; to = the customer's
@@ -297,8 +298,9 @@ are `contractBill.js` (the contract bill and its trip sheet on one page),
     with ", ", 200 characters at most). Only the contract bill shows them.
   - **Each fact once on the page** (the owner's rule): the month only in
     the band (no period box; the footer middle only on 2+ pages, via
-    `finish({ midOnMany })`), the rate only at the top (so the total box
-    gives the trip count, not "× ₹rate"), the distance only in its row.
+    `finish({ midOnMany })`), the distance only in its row. One exception
+    the owner chose (2027-01-01): the rate is at the top as the approved
+    rate and again in the total box's sum, so the total explains itself.
   - Not "അടയ്ക്കേണ്ട തുക" / "Amount due": the owner read it as if their
     side were to pay. "ആകെ തുക" / "Total".
   - A തുക / Amount column appears only when the trips' rates differ; the
