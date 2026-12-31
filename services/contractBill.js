@@ -23,6 +23,8 @@ const LABELS = {
     km: 'കി.മീ',
     noTrips: 'ഈ കാലയളവിൽ യാത്രകൾ ഇല്ല',
     phone: 'ഫോൺ',
+    approvedRate: 'അംഗീകരിച്ച നിരക്ക്',
+    signature: 'ഒപ്പ്',
     trips: (n) => (n === 1 ? '1 യാത്ര' : `${n} യാത്രകൾ`),
   },
   en: {
@@ -43,6 +45,8 @@ const LABELS = {
     km: 'km',
     noTrips: 'No trips in this period',
     phone: 'Phone',
+    approvedRate: 'Approved rate',
+    signature: 'Signature',
     trips: (n) => `${n} trip${n === 1 ? '' : 's'}`,
   },
 };
@@ -103,12 +107,16 @@ function buildContractBill(doc, { contract, trips, owner, lang = 'en', startDate
   const mid = [contract.contractName, when].filter(Boolean).join(' • ');
 
   // ------------------------------------------------------------ top
-  let y = kit.band(L.title, when, mid, { height: 72 });
+  let y = kit.band(L.title, when, mid, { height: owner?.address ? 84 : 72 });
   y = kit.lead({
     label: L.billedTo,
     value: contract.contractName,
     note: contract.contactPhone ? `${L.phone} ${contract.contactPhone}` : null,
-    aside: oneVehicle ? { label: L.vehicle, value: oneVehicle } : null,
+    address: contract.address || null,
+    aside: [
+      oneVehicle ? { label: L.vehicle, value: oneVehicle } : null,
+      contract.rate ? { label: L.approvedRate, value: money(contract.rate), figures: true } : null,
+    ],
   }, null, y) + 14;
 
   // ---------------------------------------------------------- table
@@ -246,7 +254,8 @@ function buildContractBill(doc, { contract, trips, owner, lang = 'en', startDate
   // reached. At different rates there is no one rate to multiply: the
   // amount column says each, and the line says how many.
   const amount = money(totalAmount);
-  const how = sameRate && rows.length ? `${L.trips(trips.length)} × ${money(contract.rate)}` : L.trips(trips.length);
+  // The rate is at the top now (അംഗീകരിച്ച നിരക്ക്), so the box says the count only.
+  const how = L.trips(trips.length);
   const padIn = 16;
   const amountW = kit.widthOf(amount, 22, 'bold');
   const leftW = Math.max(kit.widthOf(L.total, 11), kit.widthOf(how, 10));
@@ -257,6 +266,14 @@ function buildContractBill(doc, { contract, trips, owner, lang = 'en', startDate
   kit.write(L.total, bx + padIn, by + 10, { size: 11, color: '#FFFFFF', figures: false });
   kit.write(how, bx + padIn, by + 29, { size: 10, color: ON_NAVY });
   kit.write(amount, bx + boxW - padIn - amountW, by + (boxH - kit.lineHeight(22)) / 2, { size: 22, color: '#FFFFFF', weight: 'bold' });
+
+  // ------------------------------------------------------ signature
+  // Beside the total, on the left: room to sign by hand over a line, the
+  // owner's name under it.
+  const sigW = Math.min(190, bx - kit.left - 24);
+  kit.write(L.signature, kit.left, by + 2, { size: 9.5, color: MUTED, figures: false });
+  kit.rule(by + 38, { from: kit.left, to: kit.left + sigW, weight: 0.75, colour: INK });
+  if (owner?.name) kit.para(owner.name, kit.left, by + 42, { size: 10, width: sigW, lines: 1 });
 
   // The footer's middle (customer, month) only when the bill runs over a
   // page: on one page the band and the top already say it.

@@ -337,9 +337,13 @@ function pdfKit(doc, { lang = 'en', kmLabel = 'km', owner = null } = {}) {
       write(initialOf(owner.name), left, middle - lineHeight(18) / 2 + 1, { size: 18, color: '#FFFFFF', width: box, align: 'center', figures: false });
       const x = left + box + 12;
       const w = width - box - 12 - titleWidth - 24;
-      const top = owner.phone ? middle - (lineHeight(18) + 2 + lineHeight(10)) / 2 : middle - lineHeight(18) / 2;
-      para(owner.name, x, top, { size: 18, color: '#FFFFFF', width: w, lines: 1 });
-      if (owner.phone) write(`${W.phone} ${owner.phone}`, x, top + lineHeight(18) + 2, { size: 10, color: ON_NAVY, width: w, fit: true });
+      // Name, phone and (when given) the business address, centred together.
+      const addressH = owner.address ? Math.min(paraHeight(owner.address, w, 9.5), lineHeight(9.5) * 2) : 0;
+      const blockH = lineHeight(18) + (owner.phone ? 2 + lineHeight(10) : 0) + (addressH ? 2 + addressH : 0);
+      const top = middle - blockH / 2;
+      let at = para(owner.name, x, top, { size: 18, color: '#FFFFFF', width: w, lines: 1 });
+      if (owner.phone) at = write(`${W.phone} ${owner.phone}`, x, at + 2, { size: 10, color: ON_NAVY, width: w, fit: true });
+      if (owner.address) para(owner.address, x, at + 2, { size: 9.5, color: ON_NAVY, width: w, lines: 2 });
     }
     return h + 3 + (height ? 14 : landscape() ? 16 : 22);
   };
@@ -387,10 +391,15 @@ function pdfKit(doc, { lang = 'en', kmLabel = 'km', owner = null } = {}) {
     let at = labelled(party.label, left, y, textW) + 2;
     at = para(party.value, left, at, { size: 15, width: textW, lines: 2 });
     if (party.note) at = write(party.note, left, at + 2, { size: 10.5, color: MUTED, width: textW, fit: true });
-    if (party.aside) {
-      write(party.aside.label, left, y, { size: 9.5, color: MUTED, width, align: 'right', figures: false });
-      write(party.aside.value, left, y + 14, { size: 12, width, align: 'right', figures: false });
+    if (party.address) at = para(party.address, left, at + 2, { size: 10, color: MUTED, width: textW, lines: 2 });
+    // Facts on the right, one under another: [{label, value, figures?}].
+    const asides = [].concat(party.aside || []).filter(Boolean);
+    let asideAt = y;
+    for (const a of asides) {
+      write(a.label, left, asideAt, { size: 9.5, color: MUTED, width, align: 'right', figures: false });
+      asideAt = write(a.value, left, asideAt + 14, { size: 12, weight: a.figures ? 'semi' : 'regular', width, align: 'right', figures: !!a.figures }) + 6;
     }
+    at = Math.max(at, asides.length ? asideAt - 6 : at);
     let panelBottom = y;
     if (amount) {
       const x = right - panelW;

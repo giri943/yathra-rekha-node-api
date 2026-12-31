@@ -114,7 +114,11 @@ test('contract bill: the bill and its trip sheet on one page', () => {
   // The total distance under its column; the money in the navy box.
   assert.ok(page.includes('Total distance') && page.includes('46'));
   assert.ok(page.includes('Total') && page.includes('₹3,000'));
-  assert.ok(page.includes('3 trips × ₹1,000'), 'how the total was reached');
+  assert.ok(page.includes('Approved rate') && page.includes('₹1,000'), 'the agreed rate, at the top');
+  assert.ok(page.includes('3 trips') && !page.some((t) => t.includes('×')), 'the box says the count; the rate is at the top');
+  assert.equal(count(page, '₹1,000'), 1, 'the rate once');
+  assert.ok(page.includes('Signature'), 'room to sign');
+  assert.equal(count(page, 'Gopalan Travels'), 2, 'the owner in the band, and under the signature line');
   assert.ok(!page.includes('Amount'), 'no amount column when every trip is at the contract rate');
   assert.ok(!page.some((t) => /due/i.test(t)), 'not "amount due": it read as if the owner were to pay');
 
@@ -132,10 +136,11 @@ test('contract bill: Malayalam; and no trips', () => {
   for (const word of ['ബിൽ', 'വാഹനം', 'തുടങ്ങിയ കി.മീ', 'ഡ്രൈവർ', 'എവിടെ നിന്ന്', 'എവിടേക്ക്', 'ആകെ ദൂരം', 'ആകെ തുക']) {
     assert.ok(ml.all.includes(word), word);
   }
-  assert.ok(ml.all.includes('3 യാത്രകൾ × ₹1,000'));
+  assert.ok(ml.all.includes('3 യാത്രകൾ') && ml.all.includes('അംഗീകരിച്ച നിരക്ക്') && ml.all.includes('₹1,000'));
+  assert.ok(ml.all.includes('ഒപ്പ്'));
   assert.ok(ml.all.includes('Aluva'), 'an English place name on a Malayalam bill');
   assert.ok(!ml.all.some((t) => t.includes('അടയ്ക്കേണ്ട')));
-  assert.ok(bill([contractTrips[0]], { lang: 'ml' }).all.includes('1 യാത്ര × ₹1,000'));
+  assert.ok(bill([contractTrips[0]], { lang: 'ml' }).all.includes('1 യാത്ര'));
 
   const empty = bill([]);
   assert.equal(empty.pages.length, 1);
@@ -148,9 +153,27 @@ test('contract bill: trips at another rate get an amount column', () => {
   const trips = contractTrips.map((t, i) => (i === 1 ? { ...t, tripRate: 1200 } : t));
   const { all, result } = bill(trips);
   assert.equal(result.totalAmount, 3200);
-  assert.ok(all.includes('Amount') && all.includes('₹1,200') && count(all, '₹1,000') === 2);
-  assert.ok(all.includes('3 trips') && !all.some((t) => t.includes('×')), 'no one rate to multiply');
+  assert.ok(all.includes('Amount') && all.includes('₹1,200'));
+  assert.equal(count(all, '₹1,000'), 3, 'two trips, and the approved rate at the top');
+  assert.ok(all.includes('Approved rate'), 'the agreed rate still shows when a trip was charged another');
+  assert.ok(all.includes('3 trips') && !all.some((t) => t.includes('×')));
   assert.equal(count(all, '₹3,200'), 1);
+});
+
+test('contract bill: the owner\'s address in the band, the customer\'s under their name', () => {
+  const withAddress = record((doc) => buildContractBill(doc, {
+    contract: { ...contract, address: 'Seaport-Airport Road, Kakkanad, Ernakulam 682030' },
+    trips: contractTrips,
+    owner: { ...owner, address: 'Ponkunnam P.O., Kottayam 686506' },
+    lang: 'en',
+  }), { margins: BILL_MARGINS });
+  assert.equal(withAddress.pages.length, 1);
+  assert.ok(withAddress.all.includes('Ponkunnam P.O., Kottayam 686506'), 'from: the owner\'s address');
+  assert.ok(withAddress.all.includes('Seaport-Airport Road, Kakkanad, Ernakulam 682030'), 'to: the customer\'s address');
+
+  // Older contracts and accounts have none: nothing is printed for it.
+  const without = bill(contractTrips);
+  assert.equal(without.all.length, withAddress.all.length - 2, 'only the two addresses differ');
 });
 
 // A full month: 31 trips with long place names, the most a month can have.
@@ -162,10 +185,14 @@ const fullMonth = Array.from({ length: 31 }, (_, i) => ({
   vehicleId: { vehicleNumber: 'KL-07-AB-1234' }
 }));
 
-test('contract bill: a 31-trip month fits one page, in both languages', () => {
+test('contract bill: a 31-trip month fits one page, in both languages, with both addresses', () => {
   const dec = { startDate: new Date(2026, 11, 1), endDate: new Date(2026, 11, 31) };
+  // Long enough to take two lines in the band and at the top.
+  const address = 'പുത്തൻപുരയ്ക്കൽ വീട്, സീപോർട്ട്–എയർപോർട്ട് റോഡ്, കാക്കനാട് ഈസ്റ്റ്, തൃക്കാക്കര, എറണാകുളം ജില്ല, കേരളം – 682030, ഇന്ത്യ, '.repeat(2);
   for (const lang of ['ml', 'en']) {
-    const { pages, all } = bill(fullMonth, { lang, ...dec });
+    const { pages, all } = bill(fullMonth, {
+      lang, ...dec, owner: { ...owner, address }, contract: { ...contract, address },
+    });
     assert.equal(pages.length, 1, `${lang}: 31 trips on one page`);
     assert.ok(all.includes('31') && all.includes('31/12'), `${lang}: the last trip is there`);
     assert.ok(all.includes('₹55,800') && all.includes('1,240'));
