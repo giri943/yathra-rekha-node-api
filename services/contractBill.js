@@ -24,7 +24,6 @@ const LABELS = {
     noTrips: 'ഈ കാലയളവിൽ യാത്രകൾ ഇല്ല',
     phone: 'ഫോൺ',
     approvedRate: 'അംഗീകരിച്ച നിരക്ക്',
-    signature: 'ഒപ്പ്',
     trips: (n) => (n === 1 ? '1 യാത്ര' : `${n} യാത്രകൾ`),
   },
   en: {
@@ -46,7 +45,6 @@ const LABELS = {
     noTrips: 'No trips in this period',
     phone: 'Phone',
     approvedRate: 'Approved rate',
-    signature: 'Signature',
     trips: (n) => `${n} trip${n === 1 ? '' : 's'}`,
   },
 };
@@ -267,13 +265,9 @@ function buildContractBill(doc, { contract, trips, owner, lang = 'en', startDate
   kit.write(how, bx + padIn, by + 29, { size: 10, color: ON_NAVY });
   kit.write(amount, bx + boxW - padIn - amountW, by + (boxH - kit.lineHeight(22)) / 2, { size: 22, color: '#FFFFFF', weight: 'bold' });
 
-  // ------------------------------------------------------ signature
-  // Beside the total, on the left: room to sign by hand over a line, the
-  // owner's name under it.
-  const sigW = Math.min(190, bx - kit.left - 24);
-  kit.write(L.signature, kit.left, by + 2, { size: 9.5, color: MUTED, figures: false });
-  kit.rule(by + 38, { from: kit.left, to: kit.left + sigW, weight: 0.75, colour: INK });
-  if (owner?.name) kit.para(owner.name, kit.left, by + 42, { size: 10, width: sigW, lines: 1 });
+  // The space beside the total, on the left, is left blank on purpose: the
+  // owner writes there by hand (a signature line and name were tried and
+  // taken out, 2026-12-31).
 
   // The footer's middle (customer, month) only when the bill runs over a
   // page: on one page the band and the top already say it.

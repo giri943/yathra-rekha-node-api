@@ -117,8 +117,8 @@ test('contract bill: the bill and its trip sheet on one page', () => {
   assert.ok(page.includes('Approved rate') && page.includes('₹1,000'), 'the agreed rate, at the top');
   assert.ok(page.includes('3 trips') && !page.some((t) => t.includes('×')), 'the box says the count; the rate is at the top');
   assert.equal(count(page, '₹1,000'), 1, 'the rate once');
-  assert.ok(page.includes('Signature'), 'room to sign');
-  assert.equal(count(page, 'Gopalan Travels'), 2, 'the owner in the band, and under the signature line');
+  assert.ok(!page.includes('Signature'), 'the corner beside the total is left blank, to write in');
+  assert.equal(count(page, 'Gopalan Travels'), 1, 'the owner once, in the band');
   assert.ok(!page.includes('Amount'), 'no amount column when every trip is at the contract rate');
   assert.ok(!page.some((t) => /due/i.test(t)), 'not "amount due": it read as if the owner were to pay');
 
@@ -137,7 +137,7 @@ test('contract bill: Malayalam; and no trips', () => {
     assert.ok(ml.all.includes(word), word);
   }
   assert.ok(ml.all.includes('3 യാത്രകൾ') && ml.all.includes('അംഗീകരിച്ച നിരക്ക്') && ml.all.includes('₹1,000'));
-  assert.ok(ml.all.includes('ഒപ്പ്'));
+  assert.ok(!ml.all.includes('ഒപ്പ്'));
   assert.ok(ml.all.includes('Aluva'), 'an English place name on a Malayalam bill');
   assert.ok(!ml.all.some((t) => t.includes('അടയ്ക്കേണ്ട')));
   assert.ok(bill([contractTrips[0]], { lang: 'ml' }).all.includes('1 യാത്ര'));

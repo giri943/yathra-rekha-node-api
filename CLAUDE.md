@@ -286,8 +286,9 @@ are `contractBill.js` (the contract bill and its trip sheet on one page),
   "അംഗീകരിച്ച നിരക്ക്" / "Approved rate" on the right, then one table (No.,
   date as dd/mm, vehicle only when several, driver, from, to, start km, end
   km, distance), the total distance in a light last row under its column,
-  then a signature space on the left ("ഒപ്പ്", a line, the owner's name)
-  and a navy box on the right: "ആകെ തുക" / "Total", "31 യാത്രകൾ", the
+  then a navy box on the right (the space to its left is left blank: the
+  owner writes there by hand; a printed signature line and name were
+  taken out on 2026-12-31): "ആകെ തുക" / "Total", "31 യാത്രകൾ", the
   amount.
   - **Addresses (owner chose 2026-12-31):** from = the owner's business
     address (`User.address`, set in the app's "എന്റെ വിവരങ്ങൾ", `PUT
