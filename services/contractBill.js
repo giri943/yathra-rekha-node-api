@@ -252,8 +252,10 @@ function buildContractBill(doc, { contract, trips, owner, lang = 'en', startDate
   // reached. At different rates there is no one rate to multiply: the
   // amount column says each, and the line says how many.
   const amount = money(totalAmount);
-  // The rate is at the top now (അംഗീകരിച്ച നിരക്ക്), so the box says the count only.
-  const how = L.trips(trips.length);
+  // How the total came out ("31 യാത്രകൾ × ₹1,800"), though the rate is also
+  // at the top (the owner wanted the sum shown, 2027-01-01). At different
+  // rates there is no one rate to multiply: the amount column says each.
+  const how = sameRate && rows.length ? `${L.trips(trips.length)} × ${money(contract.rate)}` : L.trips(trips.length);
   const padIn = 16;
   const amountW = kit.widthOf(amount, 22, 'bold');
   const leftW = Math.max(kit.widthOf(L.total, 11), kit.widthOf(how, 10));
